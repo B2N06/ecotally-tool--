@@ -1,7 +1,13 @@
 """Small, transparent tools for community ecology."""
 
-__version__ = "0.30.0"
+__version__ = "0.31.0"
 
+from .association import (
+    MantelResult,
+    MatrixPermutationDesign,
+    bray_curtis_environment_mantel,
+    mantel_test,
+)
 from .beta import PairwiseResult, compare_communities
 from .contribution import beta_contributions, lcbd_significance
 from .diversity import DiversityResult, calculate_diversity, hill_number
@@ -50,6 +56,10 @@ __all__ = [
     "FunctionalResult",
     "calculate_functional_diversity",
     "standardize_traits",
+    "MantelResult",
+    "MatrixPermutationDesign",
+    "mantel_test",
+    "bray_curtis_environment_mantel",
     "beta_contributions",
     "lcbd_significance",
     "permutation_group_difference",

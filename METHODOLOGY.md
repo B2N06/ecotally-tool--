@@ -140,6 +140,40 @@ PERMANOVA and PERMDISP share one permutation design and therefore report the
 same scheme, block field, number of blocks, exchangeable-block count, total
 allowed labelings, and block-by-block group counts.
 
+## Community-environment Mantel association
+
+For each requested numeric site-metadata field, EcoTally includes non-empty
+communities with finite numeric values and requires at least three sites. The
+community matrix contains Bray-Curtis dissimilarities. The environmental
+matrix contains the absolute difference in the field between every pair of
+sites. Missing metadata, missing field values, and empty communities are
+excluded with explicit reason codes; non-numeric or non-finite values are
+errors rather than silent exclusions.
+
+The Mantel statistic is the Pearson correlation between the upper triangles of
+the two distance matrices. With `--mantel-method spearman`, EcoTally assigns
+average ranks to tied distances in each complete triangle before calculating
+the same Pearson formula. The default `two_sided` alternative counts permuted
+statistics whose absolute magnitude is at least the observed magnitude;
+`greater` and `less` alternatives are also available.
+
+Significance is assessed by applying the same site-index permutation to all
+rows and columns of the environmental distance matrix. Pairwise distances are
+never permuted independently. Without a block field, the exact space contains
+`n!` site permutations. With `--permutation-block FIELD`, indices move only
+within blocks and the space contains `Πₕ nₕ!` permutations. EcoTally enumerates
+the complete space, including the identity, when it contains at most the
+requested count plus one and no more than 100,000 permutations. Otherwise it
+uses fixed-seed Monte Carlo permutations and `(b+1)/(B+1)`.
+
+Outputs include Mantel r and p, method, alternative, seed, permutation design,
+environmental summary statistics, every site value and exclusion, every paired
+distance, and a block audit. Mantel r is not a regression slope or causal
+effect. Spatial or temporal autocorrelation and shared gradients can generate
+matrix association, and separate field tests are not multiplicity-adjusted.
+EcoTally does not implement partial Mantel tests because their validity can be
+poor for spatially structured ecological data.
+
 ## Functional diversity
 
 Community-weighted means use abundance renormalized over species with trait
@@ -169,3 +203,5 @@ Method references:
 - Gower, J. C. (1966). *Biometrika*, 53, 325–338.
 - Legendre, P. & Anderson, M. J. (1999). *Ecological Monographs*, 69, 1–24.
   https://doi.org/10.1890/0012-9615%281999%29069%5B0001%3ADBRATM%5D2.0.CO%3B2
+- Mantel, N. (1967). *Cancer Research*, 27, 209–220.
+- Borcard, D. & Legendre, P. (2012). *Ecology*, 93, 1473–1481.

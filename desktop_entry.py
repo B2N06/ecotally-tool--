@@ -8,6 +8,7 @@ def _self_test() -> int:
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
+    from ecotally.association import bray_curtis_environment_mantel
     from ecotally.cli import analyze
     from ecotally.desktop import analysis_options
     from ecotally.inference import bray_curtis_permdisp
@@ -61,6 +62,24 @@ def _self_test() -> int:
         or dispersion.permutations_evaluated != 8
     ):
         raise RuntimeError("Packaged PERMDISP self-test returned unexpected results")
+    metadata = {
+        site: {"elevation": str(100 + index * 10)}
+        for index, site in enumerate(communities)
+    }
+    association = bray_curtis_environment_mantel(
+        communities,
+        metadata,
+        environment_field="elevation",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    if (
+        association.site_count != 6
+        or association.permutation_design.scheme != "within_blocks"
+        or association.permutations_evaluated != 8
+    ):
+        raise RuntimeError("Packaged Mantel self-test returned unexpected results")
     options = analysis_options(
         sampling=False,
         uncertainty=False,

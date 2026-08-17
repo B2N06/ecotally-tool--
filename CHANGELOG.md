@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.31.0 - 2026-08-17
+
+- Add Pearson and Spearman Mantel tests between Bray-Curtis community
+  dissimilarity and absolute differences in numeric site metadata.
+- Permute whole environmental-distance rows and columns, with exact enumeration
+  for small spaces, fixed-seed Monte Carlo sampling otherwise, and optional
+  within-block restrictions shared with the field design.
+- Export `mantel.csv`, site/value exclusions, every paired community and
+  environmental distance, and block-by-block matrix-permutation audits.
+- Add Mantel controls and plain-language interpretation to the desktop UI,
+  manuscript-ready methods text, an elevation example, and conservative
+  cautions about causality, autocorrelation, and multiple field scans.
+- Reproduce scikit-bio's documented `r = 0.755928946` example, independently
+  enumerate its exact p-value, and cover ties, numerical scale, blocks,
+  exclusions, and deterministic Monte Carlo behavior.
+- Ensure Mantel pair-distance audit rows use the same tolerance-symmetrized
+  matrices as the reported statistic.
+- Keep the expanded PCoA, group, dispersion, and Mantel explanations visible
+  at the desktop app's default height by reducing only the scrollable table's
+  initial row count.
+
 ## 0.30.0 - 2026-08-17
 
 - Add metadata-defined within-block label permutations for one-way PERMANOVA

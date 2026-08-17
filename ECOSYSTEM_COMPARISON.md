@@ -10,10 +10,24 @@ traceable.
 
 | Tool | Mature strengths relevant to EcoTally | Direction adopted or retained |
 | --- | --- | --- |
-| [vegan](https://github.com/vegandevs/vegan) | Broad R ordination and diversity methods, ecological null models, restricted permutations, and `betadisper` | Keep exported matrices interoperable with R; retain auditable within-block permutations and prioritize environmental fitting |
-| [scikit-bio](https://github.com/scikit-bio/scikit-bio) | Reusable Python alpha/beta diversity APIs, PCoA, PERMANOVA, PERMDISP, ANOSIM, Mantel, and bioenv | Validate centroid PERMDISP against its documented example; keep method parameters explicit in machine-readable output |
+| [vegan](https://github.com/vegandevs/vegan) | Broad R ordination and diversity methods, ecological null models, restricted permutations, Mantel tests, and `betadisper` | Keep exported matrices interoperable with R; retain auditable strata for label and matrix permutations and prioritize environmental fitting |
+| [scikit-bio](https://github.com/scikit-bio/scikit-bio) | Reusable Python alpha/beta diversity APIs, PCoA, PERMANOVA, PERMDISP, ANOSIM, Mantel, and bioenv | Cross-check Mantel and centroid PERMDISP against documented examples; keep method parameters explicit in machine-readable output |
+| [phyloseq](https://github.com/joey711/phyloseq) | Integrated abundance, taxonomy, sample-metadata, phylogenetic, ordination, and reproducible visualization objects for microbiome studies | Keep community data and site metadata joined by stable site identifiers; preserve analysis provenance without limiting EcoTally to sequencing data |
+| [ecopy](https://github.com/Auerilas/ecopy) | Python diversity, ordination, regression, and matrix-comparison methods for ecological data | Keep a dependency-light Python API, but pair calculations with a guided desktop workflow and publication audit bundle |
 | [QIIME 2 diversity](https://library.qiime2.org/plugins/qiime2/q2-diversity/overview) | Metadata-driven pipelines, many ecological and phylogenetic distances, rarefaction, PCoA, Mantel, PERMANOVA, PERMDISP, and pairwise group tests | Retain metadata-first group analysis and self-describing artifacts; plan adjusted pairwise tests and more distances without copying a plugin-heavy workflow |
 | [iNEXT](https://github.com/JohnsonHsieh/iNEXT) | Sample-size- and coverage-based rarefaction/extrapolation for Hill numbers q = 0, 1, and 2 with bootstrap intervals | Preserve exact observed-sample rarefaction; add coverage-based standardization and clearly labeled extrapolation in a later validated release |
+
+## Improvement delivered in 0.31.0
+
+EcoTally now tests whether Bray-Curtis community dissimilarity is associated
+with absolute differences in a numeric environmental field. The implementation
+follows scikit-bio's explicit Pearson/Spearman and alternative-hypothesis
+interface while retaining vegan-style within-stratum row/column permutations.
+It adds exact enumeration, fixed-seed Monte Carlo sampling, complete site and
+pair-distance audits, and conservative manuscript cautions. Partial Mantel is
+deliberately excluded rather than presented as a general control for spatial
+structure. The major-version review also verifies that the exported pair audit
+uses the same validated symmetric matrices as the reported statistic.
 
 ## Improvement delivered in 0.30.0
 
@@ -54,7 +68,8 @@ explicit method label rather than silently changing old results.
 
 1. Spatial-median PERMDISP and an explicitly named negative-axis correction.
 2. Pairwise multigroup comparisons with multiplicity-adjusted p-values.
-3. Mantel tests, environmental fitting, and constrained ordination support.
+3. Environmental vector fitting and constrained ordination support beyond
+   simple Mantel association.
 4. Coverage-based rarefaction/extrapolation for Hill q = 0, 1, and 2.
 5. Additional ecological and phylogenetic distance measures.
 

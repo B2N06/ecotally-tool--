@@ -52,6 +52,10 @@ otherwise. A paired centroid-based PERMDISP test checks whether apparent group
 separation may instead be accompanied by unequal within-group spread. For
 paired plots, blocks, or repeated sampling units, both tests can restrict label
 permutations within a site-metadata field and export a block-by-block audit.
+Mantel tests relate Bray-Curtis community dissimilarity to absolute differences
+in numeric environmental metadata using Pearson or Spearman correlation,
+whole-site row/column permutations, explicit exclusions, and the same optional
+within-block restriction.
 
 ## Windows desktop app
 
@@ -230,6 +234,7 @@ python -m ecotally examples/observations.csv \
   --site-metadata examples/site-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
   --permutation-block transect \
+  --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
 ```
 
@@ -244,6 +249,14 @@ field such as `transect`, labels are permuted only among sites in the same
 block; `permutation_blocks.csv` records every block and its group counts. This
 restriction changes the randomization scheme but does not fit block as a model
 term, so use it only when treatment labels are exchangeable within blocks.
+
+The same example also tests whether sites with larger elevation differences
+have larger Bray-Curtis dissimilarities. `mantel.csv` reports Mantel r, the
+two-sided permutation p-value, mode, seed, and exclusions;
+`mantel_distances.csv` exposes every paired community and environmental
+distance. Mantel r is a distance-matrix association, not a response slope or
+causal effect. Shared spatial or temporal gradients can produce an association,
+and p-values from multiple `--mantel-field` options are not adjusted.
 
 ## Development
 

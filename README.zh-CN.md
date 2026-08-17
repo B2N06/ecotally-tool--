@@ -110,6 +110,7 @@ python -m ecotally examples/observations.csv \
   --site-metadata examples/site-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
   --permutation-block transect \
+  --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
 ```
 
@@ -140,6 +141,13 @@ PERMANOVA 既可能反映组中心差异，也可能受组内离散程度影响�
 同一区组内；结果包中的 `permutation_blocks.csv` 会逐区组记录样方数和组别构成。
 这个选项只约束随机化方式，并不会把区组作为模型解释项，因此必须确认处理标签在
 每个区组内确实可交换。当前模型仍只有一个主要分组因子。
+
+示例还会检验“海拔差越大的样方，Bray–Curtis 群落差异是否也越大”。Mantel
+检验使用完整样方的行列置换，而不会把每个成对距离误当成独立样本；可选择
+Pearson 或 Spearman，并可继续限制在 `transect` 内置换。`mantel.csv`、
+`mantel_sites.csv` 和 `mantel_distances.csv` 会保存统计量、纳入/排除样方及全部
+配对距离。Mantel r 只是两个距离矩阵的关联，不是响应斜率或因果效应；共同的
+空间、时间梯度也可能形成关联，多字段检验的 p 值目前不会自动校正。
 
 完整定义、公式和边界条件见 [METHODOLOGY.md](METHODOLOGY.md)。
 

@@ -6,7 +6,7 @@ EcoTally evolves through small, tested releases. The next milestones are:
 - spatial-median PERMDISP and an explicitly named negative-axis correction;
 - adjusted pairwise multigroup tests and additional distance metrics;
 - coverage-based rarefaction/extrapolation for Hill diversity;
-- optional spatial-distance and distance-decay analysis;
+- environmental vector fitting, constrained ordination, and spatial distance-decay analysis beyond simple Mantel association;
 - confidence intervals for group effects;
 - additional functional and taxonomic beta-diversity methods;
 - performance profiling for very large community matrices;

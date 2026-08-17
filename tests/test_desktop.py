@@ -12,6 +12,7 @@ from ecotally.desktop import (
     ordination_summary_text,
     plain_language_summary,
     preview_tabular_file,
+    suggest_environment_field,
     suggest_metadata_fields,
 )
 
@@ -79,15 +80,25 @@ class DesktopLogicTests(unittest.TestCase):
             metadata_path="sites.csv",
             group_by="habitat",
             permutation_block="transect",
+            environment_field="elevation_m",
         )
         self.assertEqual(options["site_metadata_path"], Path("sites.csv"))
         self.assertEqual(options["group_by"], "habitat")
         self.assertEqual(options["permanova_permutations"], 999)
         self.assertEqual(options["permdisp_permutations"], 999)
         self.assertEqual(options["permutation_block"], "transect")
+        self.assertEqual(options["mantel_fields"], ["elevation_m"])
+        self.assertEqual(options["mantel_method"], "spearman")
         self.assertEqual(
             suggest_metadata_fields(["year", "transect", "habitat"]),
             ("habitat", "transect"),
+        )
+        self.assertEqual(
+            suggest_environment_field(
+                ["year", "elevation_m", "transect", "habitat"],
+                excluded=("habitat", "transect"),
+            ),
+            "elevation_m",
         )
 
     def test_plain_language_summary(self):
@@ -185,12 +196,23 @@ class DesktopLogicTests(unittest.TestCase):
                     }
                 ],
                 "permdisp": [{"p_value": 0.2}],
+                "mantel": [
+                    {
+                        "environment_field": "elevation_m",
+                        "mantel_r": 0.7,
+                        "p_value": 0.03,
+                        "permutation_scheme": "within_blocks",
+                        "permutation_block": "transect",
+                    }
+                ],
             }
         )
         self.assertIn("达到常用的 0.05", summary)
         self.assertIn("transect 的各区组内置换", summary)
         self.assertIn("未提示明显", summary)
         self.assertIn("不是因果效应证明", summary)
+        self.assertIn("Mantel r=0.7", summary)
+        self.assertIn("不是响应斜率", summary)
 
 
 if __name__ == "__main__":

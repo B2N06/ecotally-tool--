@@ -3,6 +3,30 @@
 EcoTally keeps the production runtime dependency-light, but release validation
 uses independent numerical implementations when available.
 
+## EcoTally 0.31.0
+
+Validation date: 2026-08-17.
+
+### Mantel distance association
+
+The permanent suite reproduces the three-site matrix example published in the
+scikit-bio Mantel documentation. EcoTally gives
+`r = 0.7559289460184544`, matching the documented value. A separate reference
+implementation calculates Pearson correlation directly and independently
+enumerates all `3! = 6` simultaneous row/column permutations; EcoTally matches
+the resulting exact two-sided p-value.
+
+Additional permanent checks verify average ranks for tied Spearman distances,
+invariance when one distance matrix is scaled by `10⁻¹²`, a paired three-block
+exact space of `2³ = 8`, fixed-seed Monte Carlo reproducibility over `9!`
+possible site permutations, numeric metadata validation, explicit exclusions,
+complete site/pair/block audit tables, and agreement between the statistic and
+the exported pair audit after tolerance-level matrix symmetrization.
+
+The 0.30.0 restricted-label validation remains applicable. Mantel uses a
+separate index-permutation design because it must move complete matrix rows and
+columns rather than independently shuffling group labels or pairwise entries.
+
 ## EcoTally 0.30.0
 
 Validation date: 2026-08-17.

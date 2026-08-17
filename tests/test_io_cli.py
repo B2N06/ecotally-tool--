@@ -569,14 +569,44 @@ class IoAndCliTests(unittest.TestCase):
         )
         metadata = self.write_csv(
             [
-                {"site": "a1", "treatment": "A", "pair": "p1"},
-                {"site": "b1", "treatment": "B", "pair": "p1"},
-                {"site": "a2", "treatment": "A", "pair": "p2"},
-                {"site": "b2", "treatment": "B", "pair": "p2"},
-                {"site": "a3", "treatment": "A", "pair": "p3"},
-                {"site": "b3", "treatment": "B", "pair": "p3"},
+                {
+                    "site": "a1",
+                    "treatment": "A",
+                    "pair": "p1",
+                    "elevation": "10",
+                },
+                {
+                    "site": "b1",
+                    "treatment": "B",
+                    "pair": "p1",
+                    "elevation": "12",
+                },
+                {
+                    "site": "a2",
+                    "treatment": "A",
+                    "pair": "p2",
+                    "elevation": "20",
+                },
+                {
+                    "site": "b2",
+                    "treatment": "B",
+                    "pair": "p2",
+                    "elevation": "24",
+                },
+                {
+                    "site": "a3",
+                    "treatment": "A",
+                    "pair": "p3",
+                    "elevation": "30",
+                },
+                {
+                    "site": "b3",
+                    "treatment": "B",
+                    "pair": "p3",
+                    "elevation": "36",
+                },
             ],
-            headers=("site", "treatment", "pair"),
+            headers=("site", "treatment", "pair", "elevation"),
         )
         output = StringIO()
         with redirect_stdout(output):
@@ -593,6 +623,10 @@ class IoAndCliTests(unittest.TestCase):
                     "99",
                     "--permutation-block",
                     "pair",
+                    "--mantel-field",
+                    "elevation",
+                    "--mantel-method",
+                    "spearman",
                 ]
             )
         payload = json.loads(output.getvalue())
@@ -611,9 +645,18 @@ class IoAndCliTests(unittest.TestCase):
                 for row in payload["permutation_blocks"]
             )
         )
+        self.assertEqual(payload["metadata"][0]["mantel_fields"], "elevation")
+        self.assertEqual(payload["mantel"][0]["method"], "spearman")
+        self.assertEqual(payload["mantel"][0]["permutation_scheme"], "within_blocks")
+        self.assertEqual(payload["mantel"][0]["permutations_evaluated"], 8)
+        self.assertEqual(len(payload["mantel_sites"]), 6)
+        self.assertEqual(len(payload["mantel_distances"]), 15)
+        self.assertEqual(len(payload["mantel_blocks"]), 3)
         methods = render_methods(payload)
         self.assertIn("labels were permuted only within", methods)
         self.assertIn("do not fit the block as an explanatory term", methods)
+        self.assertIn("Mantel test", methods)
+        self.assertIn("not a response slope", methods)
 
     def test_methods_text_carries_parameters_cautions_and_references(self):
         report = {

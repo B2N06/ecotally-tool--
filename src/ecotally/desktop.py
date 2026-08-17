@@ -81,6 +81,7 @@ def analysis_options(
     metadata_path: str | Path | None = None,
     group_by: str | None = None,
     permutation_block: str | None = None,
+    environment_field: str | None = None,
 ) -> dict[str, object]:
     """Map student-facing choices to stable analysis parameters."""
 
@@ -93,20 +94,31 @@ def analysis_options(
         "pcoa_axes": 2,
     }
     if metadata_path:
-        if not group_by:
-            raise ValueError("选择样地信息表后必须指定主要分组字段")
-        if permutation_block == group_by:
-            raise ValueError("主要分组字段和置换区组字段不能相同")
-        options.update(
-            {
-                "site_metadata_path": Path(metadata_path),
-                "group_by": group_by,
-                "permanova_permutations": 999,
-                "permanova_seed": 0,
-                "permdisp_permutations": 999,
-                "permutation_block": permutation_block or None,
-            }
-        )
+        if not group_by and not environment_field:
+            raise ValueError("选择样地信息表后必须指定主要分组或环境梯度字段")
+        if permutation_block and permutation_block in {group_by, environment_field}:
+            raise ValueError("主要分组、环境梯度和置换区组字段必须不同")
+        options["site_metadata_path"] = Path(metadata_path)
+        options["permutation_block"] = permutation_block or None
+        if group_by:
+            options.update(
+                {
+                    "group_by": group_by,
+                    "permanova_permutations": 999,
+                    "permanova_seed": 0,
+                    "permdisp_permutations": 999,
+                }
+            )
+        if environment_field:
+            options.update(
+                {
+                    "mantel_fields": [environment_field],
+                    "mantel_method": "spearman",
+                    "mantel_alternative": "two_sided",
+                    "mantel_permutations": 999,
+                    "mantel_seed": 0,
+                }
+            )
     return options
 
 
@@ -125,43 +137,86 @@ def suggest_metadata_fields(fields: list[str]) -> tuple[str, str]:
     return group, block
 
 
+def suggest_environment_field(
+    fields: list[str],
+    *,
+    excluded: tuple[str, ...] = (),
+) -> str:
+    """Suggest one common continuous ecological gradient when clearly named."""
+
+    preferences = (
+        "elevation",
+        "elevation_m",
+        "temperature",
+        "temperature_c",
+        "moisture",
+        "soil_moisture",
+        "ph",
+        "salinity",
+        "precipitation",
+        "canopy_cover",
+    )
+    by_lower = {field.lower(): field for field in fields if field not in excluded}
+    return next(
+        (by_lower[preference] for preference in preferences if preference in by_lower),
+        "",
+    )
+
+
 def group_inference_summary_text(
     report: dict[str, list[dict[str, object]]],
 ) -> str:
     """Explain PERMANOVA/PERMDISP without treating p-values as causal proof."""
 
+    summaries = []
     permanova = (report.get("permanova") or [{}])[0]
-    if not permanova:
-        return ""
-    p_value = float(permanova["p_value"])
-    threshold_text = (
-        "达到常用的 0.05 显著性阈值"
-        if p_value < 0.05
-        else "未达到常用的 0.05 显著性阈值"
-    )
-    block_text = (
-        f"；标签只在 {permanova['permutation_block']} 的各区组内置换"
-        if permanova.get("permutation_scheme") == "within_blocks"
-        else "；标签在全部纳入样方间置换"
-    )
-    dispersion = (report.get("permdisp") or [{}])[0]
-    if dispersion.get("status") == "not_computable":
-        dispersion_text = "；PERMDISP 因数据离散信息不足而无法计算"
-    elif dispersion:
-        dispersion_p = float(dispersion["p_value"])
-        dispersion_text = (
-            "；PERMDISP 提示组内离散程度可能不相等，需谨慎解释"
-            if dispersion_p < 0.05
-            else "；PERMDISP 未提示明显的组内离散差异"
+    if permanova:
+        p_value = float(permanova["p_value"])
+        threshold_text = (
+            "达到常用的 0.05 显著性阈值"
+            if p_value < 0.05
+            else "未达到常用的 0.05 显著性阈值"
         )
-    else:
-        dispersion_text = ""
-    return (
-        f"组间组成：PERMANOVA pseudo-F={float(permanova['pseudo_f']):.3g}，"
-        f"R²={float(permanova['r_squared']):.3g}，p={p_value:.3g}，"
-        f"{threshold_text}{block_text}{dispersion_text}。"
-        "这不是因果效应证明。"
-    )
+        block_text = (
+            f"；标签只在 {permanova['permutation_block']} 的各区组内置换"
+            if permanova.get("permutation_scheme") == "within_blocks"
+            else "；标签在全部纳入样方间置换"
+        )
+        dispersion = (report.get("permdisp") or [{}])[0]
+        if dispersion.get("status") == "not_computable":
+            dispersion_text = "；PERMDISP 因数据离散信息不足而无法计算"
+        elif dispersion:
+            dispersion_p = float(dispersion["p_value"])
+            dispersion_text = (
+                "；PERMDISP 提示组内离散程度可能不相等，需谨慎解释"
+                if dispersion_p < 0.05
+                else "；PERMDISP 未提示明显的组内离散差异"
+            )
+        else:
+            dispersion_text = ""
+        summaries.append(
+            f"组间组成：PERMANOVA pseudo-F={float(permanova['pseudo_f']):.3g}，"
+            f"R²={float(permanova['r_squared']):.3g}，p={p_value:.3g}，"
+            f"{threshold_text}{block_text}{dispersion_text}。"
+            "这不是因果效应证明。"
+        )
+
+    mantel = (report.get("mantel") or [{}])[0]
+    if mantel:
+        p_value = float(mantel["p_value"])
+        threshold_text = "达到 0.05 阈值" if p_value < 0.05 else "未达到 0.05 阈值"
+        block_text = (
+            f"，并只在 {mantel['permutation_block']} 区组内置换样方"
+            if mantel.get("permutation_scheme") == "within_blocks"
+            else ""
+        )
+        summaries.append(
+            f"环境距离：Bray–Curtis 与 {mantel['environment_field']} 差异的 "
+            f"Mantel r={float(mantel['mantel_r']):.3g}，p={p_value:.3g}，"
+            f"{threshold_text}{block_text}。这表示距离矩阵关联，不是响应斜率或"
+            "因果机制。"
+        )
+    return "\n".join(summaries)
 
 
 def plain_language_summary(report: dict[str, list[dict[str, object]]]) -> str:
@@ -270,6 +325,7 @@ class EcoTallyDesktop:
         self.metadata_text = StringVar(value="可选：尚未选择样地信息表")
         self.group_field = StringVar(value="")
         self.block_field = StringVar(value="")
+        self.environment_field = StringVar(value="")
 
         self._configure_styles()
         self._build_shell()
@@ -764,9 +820,9 @@ class EcoTallyDesktop:
             textvariable=self.group_field,
             values=self.metadata_fields,
             state="readonly" if self.metadata_fields else "disabled",
-            width=15,
+            width=12,
         )
-        self.group_combo.pack(side=LEFT, padx=(7, 18))
+        self.group_combo.pack(side=LEFT, padx=(7, 12))
         Label(
             selectors,
             text="配对/区组（可选）",
@@ -779,9 +835,24 @@ class EcoTallyDesktop:
             textvariable=self.block_field,
             values=("", *self.metadata_fields),
             state="readonly" if self.metadata_fields else "disabled",
-            width=15,
+            width=12,
         )
-        self.block_combo.pack(side=LEFT, padx=(7, 0))
+        self.block_combo.pack(side=LEFT, padx=(7, 12))
+        Label(
+            selectors,
+            text="环境梯度（可选）",
+            bg=COLORS["surface_alt"],
+            fg=COLORS["text"],
+            font=("Microsoft YaHei UI", 9),
+        ).pack(side=LEFT)
+        self.environment_combo = ttk.Combobox(
+            selectors,
+            textvariable=self.environment_field,
+            values=("", *self.metadata_fields),
+            state="readonly" if self.metadata_fields else "disabled",
+            width=12,
+        )
+        self.environment_combo.pack(side=LEFT, padx=(7, 0))
 
         footer = Frame(content, bg=COLORS["background"])
         footer.pack(side="bottom", fill=X)
@@ -820,13 +891,22 @@ class EcoTallyDesktop:
         self.metadata_path = Path(filename)
         self.metadata_fields = tuple(fields)
         group, block = suggest_metadata_fields(fields)
+        environment = suggest_environment_field(
+            fields,
+            excluded=(group, block),
+        )
         self.group_field.set(group)
         self.block_field.set(block)
+        self.environment_field.set(environment)
         self.metadata_text.set(
             f"样地信息表：{self.metadata_path.name} · {len(metadata)} 个样方"
         )
         self.group_combo.configure(values=self.metadata_fields, state="readonly")
         self.block_combo.configure(
+            values=("", *self.metadata_fields),
+            state="readonly",
+        )
+        self.environment_combo.configure(
             values=("", *self.metadata_fields),
             state="readonly",
         )
@@ -840,17 +920,29 @@ class EcoTallyDesktop:
         if self.include_functional.get() and not self.traits_path:
             messagebox.showinfo("需要性状表", "请先选择物种性状表，或取消性状分析。")
             return
-        if self.metadata_path and not self.group_field.get():
-            messagebox.showinfo("需要主要分组", "请选择要比较的主要分组字段。")
-            return
         if (
             self.metadata_path
-            and self.block_field.get()
-            and self.block_field.get() == self.group_field.get()
+            and not self.group_field.get()
+            and not self.environment_field.get()
         ):
             messagebox.showinfo(
+                "需要分析字段",
+                "请选择主要分组或环境梯度字段。",
+            )
+            return
+        selected_fields = [
+            value
+            for value in (
+                self.group_field.get(),
+                self.block_field.get(),
+                self.environment_field.get(),
+            )
+            if value
+        ]
+        if len(selected_fields) != len(set(selected_fields)):
+            messagebox.showinfo(
                 "字段不能相同",
-                "主要分组字段和配对/区组字段必须不同。",
+                "主要分组、配对/区组和环境梯度字段必须不同。",
             )
             return
         self.analysis_running = True
@@ -870,6 +962,7 @@ class EcoTallyDesktop:
             metadata_path=self.metadata_path,
             group_by=self.group_field.get() or None,
             permutation_block=self.block_field.get() or None,
+            environment_field=self.environment_field.get() or None,
         )
 
         def worker() -> None:
@@ -1035,7 +1128,7 @@ class EcoTallyDesktop:
             highlightthickness=1,
         )
         table_frame.pack(fill=BOTH, expand=True)
-        table = ttk.Treeview(table_frame, columns=columns, show="headings", height=4)
+        table = ttk.Treeview(table_frame, columns=columns, show="headings", height=3)
         labels = {
             "site": "样方",
             "richness": "丰富度",
@@ -1105,7 +1198,8 @@ class EcoTallyDesktop:
             "长表至少包含 site、species、abundance 三列；也支持每列一个物种的宽表。\n\n"
             "2. 选择问题\n"
             "默认选项适合课程作业和初步探索。性状分析需要额外的物种性状表；"
-            "比较生境或处理组时可导入样地信息表，并选择主要分组及配对/区组字段。\n\n"
+            "比较生境、处理组或环境梯度时可导入样地信息表，并选择主要分组、"
+            "配对/区组及环境梯度字段。\n\n"
             "3. 阅读结果\n"
             "先看数据质量，再比较丰富度、Shannon 和均匀度。\n"
             f"{metric_guide_text()}\n"
@@ -1133,7 +1227,8 @@ class EcoTallyDesktop:
             text=(
                 f"EcoTally {__version__}\n\n"
                 "它把物种丰度表转换成容易阅读的多样性报告，"
-                "支持 PCoA、PERMANOVA、PERMDISP、区组内置换和论文辅助导出；"
+                "支持 PCoA、PERMANOVA、PERMDISP、Mantel 环境关联、区组内置换"
+                "和论文辅助导出；"
                 "计算过程可追溯，并记录输入文件哈希与分析参数。\n\n"
                 "开源许可证：MIT\n"
                 "项目主页：https://github.com/B2N06/ecotally-tool--"
@@ -1157,6 +1252,7 @@ class EcoTallyDesktop:
         self.metadata_text.set("可选：尚未选择样地信息表")
         self.group_field.set("")
         self.block_field.set("")
+        self.environment_field.set("")
         self.status_text.set("就绪")
         self.show_import()
 

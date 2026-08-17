@@ -11,6 +11,7 @@ from itertools import combinations
 from pathlib import Path
 
 from . import __version__
+from .association import bray_curtis_environment_mantel
 from .beta import compare_communities
 from .contribution import beta_contributions, lcbd_significance
 from .diversity import calculate_diversity, hill_number
@@ -153,9 +154,45 @@ def build_parser() -> argparse.ArgumentParser:
         "--permutation-block",
         metavar="FIELD",
         help=(
-            "restrict PERMANOVA/PERMDISP label permutations within levels of "
-            "this site metadata field"
+            "restrict PERMANOVA/PERMDISP labels and Mantel site permutations "
+            "within levels of this site metadata field"
         ),
+    )
+    parser.add_argument(
+        "--mantel-field",
+        action="append",
+        default=[],
+        metavar="FIELD",
+        help=(
+            "test Bray-Curtis association with one numeric metadata gradient; "
+            "repeat for multiple fields"
+        ),
+    )
+    parser.add_argument(
+        "--mantel-method",
+        choices=("pearson", "spearman"),
+        default="pearson",
+        help="correlation applied to paired distance entries",
+    )
+    parser.add_argument(
+        "--mantel-alternative",
+        choices=("two-sided", "greater", "less"),
+        default="two-sided",
+        help="Mantel permutation-test alternative (default: two-sided)",
+    )
+    parser.add_argument(
+        "--mantel-permutations",
+        type=int,
+        default=999,
+        metavar="N",
+        help="row/column permutations per requested Mantel field",
+    )
+    parser.add_argument(
+        "--mantel-seed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="random seed for Monte Carlo Mantel permutations",
     )
     return parser
 
@@ -189,6 +226,11 @@ def analyze(
     permanova_seed: int | None = 0,
     permdisp_permutations: int = 0,
     permutation_block: str | None = None,
+    mantel_fields: list[str] | None = None,
+    mantel_method: str = "pearson",
+    mantel_alternative: str = "two_sided",
+    mantel_permutations: int = 999,
+    mantel_seed: int | None = 0,
 ) -> dict[str, list[dict[str, object]]]:
     communities = read_communities_csv(path, layout=layout)
     site_metadata = (
@@ -207,11 +249,22 @@ def analyze(
         raise ValueError("--permanova-permutations requires --group-by")
     if permdisp_permutations and not group_by:
         raise ValueError("--permdisp-permutations requires --group-by")
+    requested_mantel_fields = list(
+        dict.fromkeys(field.strip() for field in (mantel_fields or []) if field.strip())
+    )
+    if mantel_fields and len(requested_mantel_fields) != len(mantel_fields):
+        raise ValueError("Mantel metadata fields must be non-empty and unique")
+    if requested_mantel_fields and not site_metadata_path:
+        raise ValueError("--mantel-field requires --site-metadata")
+    if requested_mantel_fields and mantel_permutations < 99:
+        raise ValueError("--mantel-permutations must be at least 99")
     if permutation_block and not site_metadata_path:
         raise ValueError("--permutation-block requires --site-metadata")
-    if permutation_block and not (permanova_permutations or permdisp_permutations):
+    if permutation_block and not (
+        permanova_permutations or permdisp_permutations or requested_mantel_fields
+    ):
         raise ValueError(
-            "--permutation-block requires PERMANOVA or PERMDISP permutations"
+            "--permutation-block requires PERMANOVA, PERMDISP, or Mantel analysis"
         )
     effective_permdisp_permutations = permdisp_permutations or permanova_permutations
     sites: list[dict[str, object]] = []
@@ -324,6 +377,13 @@ def analyze(
             "positive_pcoa_axes" if effective_permdisp_permutations else ""
         ),
         "permutation_block": permutation_block or "",
+        "mantel_fields": ",".join(requested_mantel_fields),
+        "mantel_method": mantel_method if requested_mantel_fields else "",
+        "mantel_alternative": (
+            mantel_alternative.replace("-", "_") if requested_mantel_fields else ""
+        ),
+        "mantel_permutations": (mantel_permutations if requested_mantel_fields else 0),
+        "mantel_seed": mantel_seed if requested_mantel_fields else "",
     }
     if traits_path:
         metadata["traits_file"] = traits_path.name
@@ -353,13 +413,17 @@ def analyze(
                 "message": "Metadata site has no observations.",
             }
         )
+    known_fields = {field for values in site_metadata.values() for field in values}
+    if permutation_block and permutation_block not in known_fields:
+        raise ValueError(f"site metadata has no field '{permutation_block}'")
+    for field in requested_mantel_fields:
+        if field not in known_fields:
+            raise ValueError(f"site metadata has no field '{field}'")
+
     group_summary: list[dict[str, object]] = []
     if group_by:
-        known_fields = {field for values in site_metadata.values() for field in values}
         if group_by not in known_fields:
             raise ValueError(f"site metadata has no field '{group_by}'")
-        if permutation_block and permutation_block not in known_fields:
-            raise ValueError(f"site metadata has no field '{permutation_block}'")
         groups: dict[str, dict[str, dict[str, float]]] = {}
         for site, community in communities.items():
             group = site_metadata.get(site, {}).get(group_by, "")
@@ -454,6 +518,26 @@ def analyze(
             permdisp_sites = dispersion.site_rows()
             if not permutation_blocks:
                 permutation_blocks = dispersion.permutation_block_rows()
+    mantel: list[dict[str, object]] = []
+    mantel_sites: list[dict[str, object]] = []
+    mantel_distances: list[dict[str, object]] = []
+    mantel_blocks: list[dict[str, object]] = []
+    for field in requested_mantel_fields:
+        association = bray_curtis_environment_mantel(
+            communities,
+            site_metadata,
+            environment_field=field,
+            method=mantel_method,
+            alternative=mantel_alternative,
+            permutations=mantel_permutations,
+            seed=mantel_seed,
+            permutation_blocks_by_site=blocks_by_site,
+            permutation_block=permutation_block,
+        )
+        mantel.append(association.to_dict())
+        mantel_sites.extend(association.site_rows())
+        mantel_distances.extend(association.distance_rows())
+        mantel_blocks.extend(association.permutation_block_rows())
     contributions = beta_contributions(communities)
     return {
         "metadata": [metadata],
@@ -486,6 +570,10 @@ def analyze(
         "permdisp": permdisp,
         "permdisp_groups": permdisp_groups,
         "permdisp_sites": permdisp_sites,
+        "mantel": mantel,
+        "mantel_sites": mantel_sites,
+        "mantel_distances": mantel_distances,
+        "mantel_blocks": mantel_blocks,
     }
 
 
@@ -667,6 +755,14 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("permdisp_groups", []))
         + "\n## Site distances to group centroids\n\n"
         + _markdown_table(report.get("permdisp_sites", []))
+        + "\n## Community-environment Mantel tests\n\n"
+        + _markdown_table(report.get("mantel", []))
+        + "\n## Mantel site and environmental-value audit\n\n"
+        + _markdown_table(report.get("mantel_sites", []))
+        + "\n## Mantel paired distances\n\n"
+        + _markdown_table(report.get("mantel_distances", []))
+        + "\n## Mantel permutation blocks\n\n"
+        + _markdown_table(report.get("mantel_blocks", []))
         + "\n_Metrics are calculated by EcoTally. See the project documentation "
         "for formulas and data conventions._\n"
     )
@@ -679,6 +775,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     pcoa_axes = int(metadata.get("pcoa_axes", 0) or 0)
     permanova = (report.get("permanova") or [{}])[0]
     permdisp = (report.get("permdisp") or [{}])[0]
+    mantel_results = report.get("mantel") or []
     permutation_result = permanova or permdisp
     if permutation_result.get("permutation_scheme") == "within_blocks":
         permutation_wording = (
@@ -741,6 +838,30 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
         )
     if permanova or permdisp:
         lines.append(permutation_wording)
+    for mantel in mantel_results:
+        if mantel.get("permutation_scheme") == "within_blocks":
+            mantel_permutation_text = (
+                "Rows and columns of the environmental distance matrix were "
+                f"permuted only within {mantel['permutation_block_count']} "
+                f"levels of `{mantel['permutation_block']}`."
+            )
+        else:
+            mantel_permutation_text = (
+                "Rows and columns of the environmental distance matrix were "
+                "permuted without block restrictions."
+            )
+        lines.append(
+            "The association between Bray–Curtis community dissimilarity and "
+            "absolute pairwise differences in "
+            f"`{mantel['environment_field']}` was assessed with a "
+            f"{mantel['method']} Mantel test using the "
+            f"{mantel['alternative']} alternative "
+            f"(r = {float(mantel['mantel_r']):.4g}, "
+            f"p = {float(mantel['p_value']):.4g}; "
+            f"{mantel['permutation_mode']}, "
+            f"{mantel['permutations_evaluated']} permutations, "
+            f"seed {mantel['seed']}). {mantel_permutation_text}"
+        )
     lines.extend(
         (
             "",
@@ -767,6 +888,14 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 f"{metadata.get('permdisp_center', '')}, "
                 f"{metadata.get('permdisp_coordinate_space', '')}"
             ),
+            f"- Mantel fields: {metadata.get('mantel_fields', '')}",
+            f"- Mantel method: {metadata.get('mantel_method', '')}",
+            f"- Mantel alternative: {metadata.get('mantel_alternative', '')}",
+            (
+                "- Mantel permutations requested: "
+                f"{metadata.get('mantel_permutations', 0)}"
+            ),
+            f"- Mantel seed: {metadata.get('mantel_seed', '')}",
             "",
             "## Reporting cautions",
             "",
@@ -791,6 +920,20 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "scheme but do not fit the block as an explanatory term. Use "
                 "them only when treatment labels are exchangeable within each "
                 "specified block."
+            ),
+            (
+                "- Mantel r describes association between distance matrices, "
+                "not a response slope, causal effect, or independent evidence "
+                "from every pairwise distance."
+            ),
+            (
+                "- Spatial or temporal autocorrelation and shared gradients "
+                "can produce a Mantel association. The test does not identify "
+                "the responsible ecological mechanism."
+            ),
+            (
+                "- P-values for multiple requested environmental fields are "
+                "not multiplicity-adjusted; treat such scans as exploratory."
             ),
             "- Do not interpret observational group differences as causal effects.",
             "",
@@ -817,6 +960,11 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "multifactorial ecological experiments. *Ecological Monographs*, "
                 "69, 1–24. https://doi.org/10.1890/"
                 "0012-9615%281999%29069%5B0001%3ADBRATM%5D2.0.CO%3B2"
+            ),
+            (
+                "- Mantel, N. (1967). The detection of disease clustering and "
+                "a generalized regression approach. *Cancer Research*, 27, "
+                "209–220."
             ),
             "",
         )
@@ -845,6 +993,11 @@ def main(argv: list[str] | None = None) -> int:
             permanova_seed=args.permanova_seed,
             permdisp_permutations=args.permdisp_permutations,
             permutation_block=args.permutation_block,
+            mantel_fields=args.mantel_field,
+            mantel_method=args.mantel_method,
+            mantel_alternative=args.mantel_alternative,
+            mantel_permutations=args.mantel_permutations,
+            mantel_seed=args.mantel_seed,
         )
         if args.format == "bundle":
             if not args.output:
