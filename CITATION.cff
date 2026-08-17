@@ -1,12 +1,12 @@
 cff-version: 1.2.0
 message: "If you use EcoTally in research, please cite this software."
 title: "EcoTally: transparent community ecology analysis"
-version: 0.27.6
-date-released: 2026-07-17
+version: 0.29.0
+date-released: 2026-08-17
 license: MIT
 authors:
   - family-names: "EcoTally contributors"
-repository-code: "https://github.com/B2N06/ecotally"
+repository-code: "https://github.com/B2N06/ecotally-tool--"
 keywords:
   - biodiversity
   - community ecology

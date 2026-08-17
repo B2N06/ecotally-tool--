@@ -6,7 +6,6 @@ from dataclasses import asdict, dataclass
 from math import isfinite
 from typing import Mapping
 
-
 Community = Mapping[str, float]
 
 

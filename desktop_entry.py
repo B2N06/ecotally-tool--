@@ -10,6 +10,15 @@ def _self_test() -> int:
 
     from ecotally.cli import analyze
     from ecotally.desktop import analysis_options
+    from ecotally.inference import bray_curtis_permdisp
+
+    if getattr(sys, "frozen", False):
+        from tkinter import Tk
+
+        root = Tk()
+        root.withdraw()
+        root.update_idletasks()
+        root.destroy()
 
     with TemporaryDirectory(prefix="ecotally-self-test-") as directory:
         source = Path(directory) / "observations.csv"
@@ -21,10 +30,29 @@ def _self_test() -> int:
             "meadow,clover,2\n",
             encoding="utf-8",
         )
-        report = analyze(source)
+        report = analyze(source, pcoa_axes=2)
     sites = report.get("sites", [])
     if len(sites) != 2:
         raise RuntimeError("Packaged analysis self-test returned unexpected results")
+    if len(report.get("ordination", [])) != 2:
+        raise RuntimeError("Packaged PCoA self-test returned unexpected results")
+    communities = {
+        "a1": {"x": 9, "y": 1},
+        "a2": {"x": 7, "y": 3},
+        "a3": {"x": 6, "y": 4},
+        "b1": {"x": 4, "y": 6},
+        "b2": {"x": 2, "y": 8},
+        "b3": {"x": 1, "y": 9},
+    }
+    groups = {site: site[0].upper() for site in communities}
+    dispersion = bray_curtis_permdisp(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+    )
+    if dispersion.site_count != 6 or dispersion.center != "centroid":
+        raise RuntimeError("Packaged PERMDISP self-test returned unexpected results")
     options = analysis_options(
         sampling=False,
         uncertainty=False,

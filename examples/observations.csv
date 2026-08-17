@@ -1,7 +1,21 @@
 site,species,abundance
-forest-edge,Quercus mongolica,12
-forest-edge,Betula platyphylla,8
-forest-edge,Lespedeza bicolor,5
-forest-core,Quercus mongolica,20
-forest-core,Betula platyphylla,4
-forest-core,Pinus tabuliformis,3
+edge-1,Quercus mongolica,12
+edge-1,Betula platyphylla,8
+edge-1,Lespedeza bicolor,5
+edge-2,Quercus mongolica,10
+edge-2,Betula platyphylla,9
+edge-2,Lespedeza bicolor,7
+edge-3,Quercus mongolica,8
+edge-3,Betula platyphylla,10
+edge-3,Lespedeza bicolor,6
+edge-3,Acer mono,2
+interior-1,Quercus mongolica,20
+interior-1,Betula platyphylla,4
+interior-1,Pinus tabuliformis,3
+interior-2,Quercus mongolica,18
+interior-2,Betula platyphylla,5
+interior-2,Pinus tabuliformis,5
+interior-3,Quercus mongolica,22
+interior-3,Betula platyphylla,3
+interior-3,Pinus tabuliformis,4
+interior-3,Acer mono,1

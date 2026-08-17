@@ -56,6 +56,74 @@ Group labels are permuted while group sizes remain fixed. The effect is the
 lexicographically second group mean minus the first; the two-sided p-value
 uses `(b+1)/(B+1)`. Sites missing a group or the metric are excluded.
 
+## Principal coordinates analysis
+
+PCoA starts from the Bray–Curtis dissimilarity matrix `D`. With
+`J = I - 11ᵀ/n`, EcoTally forms the Gower-centered matrix:
+
+`B = -0.5 J D² J`.
+
+The symmetric matrix `B` is decomposed with a cyclic Jacobi eigensolver.
+Site scores on axis `k` equal the corresponding eigenvector multiplied by
+`sqrt(λₖ)` for positive eigenvalue `λₖ`. Axis proportions are calculated as
+`λₖ / Σλ⁺`, using only positive eigenvalues. Eigenvector signs are oriented
+deterministically for byte-stable exports; sign and axis direction have no
+biological meaning.
+
+Bray–Curtis is semimetric and can produce negative eigenvalues. EcoTally
+exports every eigenvalue and reports the magnitude of the largest negative
+eigenvalue relative to the largest positive eigenvalue. A ratio above 0.01 is
+flagged so the two-dimensional plot is not treated as an exact Euclidean
+representation.
+
+## One-way PERMANOVA
+
+For `n` sites in `g` groups, EcoTally calculates Bray–Curtis distances and:
+
+- `SS_total = Σᵢ<ⱼ dᵢⱼ² / n`;
+- `SS_within = Σgroups [Σᵢ<ⱼ in group dᵢⱼ² / n_group]`;
+- `SS_between = SS_total - SS_within`;
+- `pseudo-F = [SS_between/(g-1)] / [SS_within/(n-g)]`;
+- `R² = SS_between / SS_total`.
+
+Group labels are permuted while group sizes remain fixed. When the complete
+set of unique labelings contains at most the requested number plus the
+observed labeling (and no more than 100,000 labelings), EcoTally enumerates it
+exactly. Otherwise it uses reproducible Monte Carlo permutations and the
+finite-randomization correction `(b+1)/(B+1)`. At least two non-empty sites
+per group are required.
+
+PERMANOVA can respond to differences in multivariate dispersion as well as
+group location. EcoTally therefore runs PERMDISP automatically when PERMANOVA
+is requested. The current implementation is one-factor and uses unrestricted
+label permutations, so it is not appropriate for blocked, paired,
+repeated-measures, temporal, or spatially constrained designs.
+
+## Homogeneity of multivariate dispersion (PERMDISP)
+
+Centroid-based PERMDISP is calculated from the same Bray-Curtis matrix and
+group labels as PERMANOVA. EcoTally retains every positive PCoA axis and
+calculates each site's Euclidean distance `zᵢ` to its group centroid. A
+one-way ANOVA on those distances gives:
+
+- `SS_between = Σgroups n_group (mean(z_group) - mean(z))²`;
+- `SS_within = Σgroups Σi in group (zᵢ - mean(z_group))²`;
+- `F = [SS_between/(g-1)] / [SS_within/(n-g)]`.
+
+The positive-axis convention is recorded as `positive_pcoa_axes` and matches
+the centroid example documented by scikit-bio. The result also records the
+largest-negative to largest-positive eigenvalue ratio. A large ratio warns
+that excluding negative axes can materially affect the Euclidean coordinate
+representation; EcoTally does not silently apply a correction.
+
+Group labels are permuted with fixed group sizes. The exact-enumeration and
+Monte Carlo rules are the same as PERMANOVA. Outputs include group mean,
+median, and sample standard deviation of distances and every site's distance
+to its group centroid. A significant result supports unequal dispersion, not
+a difference between group centroids. With too little within-group variation,
+the report marks PERMDISP as not computable rather than suppressing the paired
+PERMANOVA result.
+
 ## Functional diversity
 
 Community-weighted means use abundance renormalized over species with trait
@@ -75,3 +143,13 @@ their loss is exposed by trait coverage.
 EcoTally does not infer detectability, sampling design, taxonomy, causality, or
 statistical independence. Compare sites only when field methods and effort are
 commensurable, or use rarefaction and clearly document remaining limitations.
+
+Method references:
+
+- Anderson, M. J. (2001). *Austral Ecology*, 26, 32–46.
+  https://doi.org/10.1111/j.1442-9993.2001.01070.pp.x
+- Anderson, M. J. (2006). *Biometrics*, 62, 245–253.
+  https://doi.org/10.1111/j.1541-0420.2005.00440.x
+- Gower, J. C. (1966). *Biometrika*, 53, 325–338.
+- Legendre, P. & Anderson, M. J. (1999). *Ecological Monographs*, 69, 1–24.
+  https://doi.org/10.1890/0012-9615%281999%29069%5B0001%3ADBRATM%5D2.0.CO%3B2

@@ -1,18 +1,29 @@
-# EcoTally 0.27.6
+# EcoTally 0.29.0
 
-EcoTally 0.27.6 establishes a safer and more transparent Windows distribution
-baseline. The packaged application excludes unused socket, TLS, HTTP, and
-browser-launch modules, carries Windows product/version metadata, publishes a
-SHA-256 checksum, and has release workflows ready for trusted Authenticode or
-Microsoft Artifact Signing. A packaged analysis self-test now catches
-executable-only startup failures before release.
+EcoTally 0.29.0 makes group-composition inference safer to interpret while
+remaining offline and dependency-light. When one-way PERMANOVA is requested,
+EcoTally now automatically runs centroid-based PERMDISP on the same
+Bray-Curtis matrix. The report separates evidence about group locations from
+evidence about unequal within-group spread and exports every site's distance
+to its group centroid.
+
+## Windows download
+
+Download `EcoTally.exe` for the single-file desktop app, or
+`EcoTally-Windows-x64-v0.29.0.zip` for the app together with Chinese and
+English instructions, methods, validation notes, citation metadata, and
+example data. The files are not Authenticode-signed, so Windows SmartScreen may
+show “unknown publisher.” Verify the matching `.sha256` asset instead of
+disabling Windows security.
 
 ## Desktop workflow
 
 - Import CSV or TSV community data and preview it before analysis.
 - Choose ecological questions using plain-language options.
 - Review student-friendly conclusions alongside the underlying metrics.
-- Export JSON reports or complete reproducible analysis bundles.
+- Review a plain-language PCoA summary on the results page.
+- Export JSON reports or complete reproducible analysis bundles containing
+  `methods.md`, exact analysis tables, and an ordination SVG.
 - Load a built-in example to learn the workflow safely.
 
 ## Included analyses
@@ -23,32 +34,38 @@ executable-only startup failures before release.
   individual-based rarefaction, and deterministic bootstrap intervals.
 - Beta diversity: Jaccard, Sørensen, Bray-Curtis, turnover/nestedness
   partitioning, LCBD, SCBD, and LCBD permutation tests.
+- Multivariate composition: Bray-Curtis PCoA and one-way PERMANOVA with exact
+  small-sample or fixed-seed Monte Carlo label permutations, paired with
+  centroid PERMDISP and detailed dispersion tables.
 - Dataset summaries: alpha-beta-gamma partitioning, occupancy,
   rank-abundance data, standardized richness, and metadata-driven groups.
 - Functional diversity: trait coverage, community-weighted means, functional
   dispersion, Rao's Q, and optional trait z-score standardization.
 - Inference: deterministic two-group permutation tests for richness, Shannon,
-  or Simpson means.
+  or Simpson means, plus multi-group compositional inference.
 
 ## Interoperability
 
 - Long and wide community tables.
 - Automatic comma, tab, and semicolon delimiter detection.
 - Site metadata and numeric trait tables.
-- CSV, JSON, Markdown, square distance matrices, accessible SVG, and
-  self-describing multi-file bundles.
+- CSV, JSON, Markdown, square distance matrices, accessible SVG figures,
+  manuscript methods text, and self-describing multi-file bundles.
 - SHA-256 provenance for every supplied source file.
 
 ## Validation
 
 The release is validated on Python 3.10, 3.12, and 3.13 in GitHub Actions.
-Local release checks include the full unit suite, bytecode compilation, wheel
-construction, isolated wheel installation, CLI smoke tests, XML parsing of SVG
-output, and analysis-bundle manifest inspection.
+The permanent unit suite reproduces scikit-bio's documented centroid PERMDISP
+example (`F = 3.670816`). PCoA, PERMANOVA, and PERMDISP also receive
+independent NumPy cross-checks documented in `VALIDATION.md`.
 
 ## Known boundaries
 
 EcoTally does not infer detectability, causal effects, taxonomic correctness,
 or sampling-design validity. Functional Euclidean distances require
-appropriate trait scaling. Permutation tests assume exchangeable sampling
-units. See [METHODOLOGY.md](METHODOLOGY.md) before interpreting results.
+appropriate trait scaling. PERMANOVA and PERMDISP use unrestricted
+permutations, so neither substitutes for a blocked or repeated-measures
+model. PERMDISP currently uses centroids on positive PCoA axes rather than a
+spatial median. See [METHODOLOGY.md](METHODOLOGY.md) before interpreting
+results.

@@ -1,3 +1,7 @@
-site,Quercus mongolica,Betula platyphylla,Lespedeza bicolor,Pinus tabuliformis
-forest-edge,12,8,5,0
-forest-core,20,4,0,3
+site,Quercus mongolica,Betula platyphylla,Lespedeza bicolor,Pinus tabuliformis,Acer mono
+edge-1,12,8,5,0,0
+edge-2,10,9,7,0,0
+edge-3,8,10,6,0,2
+interior-1,20,4,0,3,0
+interior-2,18,5,0,5,0
+interior-3,22,3,0,4,1

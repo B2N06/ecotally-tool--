@@ -1,0 +1,19 @@
+EcoTally 是做什么的？
+
+如果你有一张记录“样方、物种、数量”的 CSV 或 TSV 表，EcoTally 可以帮你
+计算物种丰富度、Shannon/Simpson 多样性、采样完整度和样方之间的群落差异。
+有多个重复样方和生境信息时，它还能生成 PCoA，并配套运行 PERMANOVA 与
+PERMDISP，帮助区分“各组的整体物种组成不同”和“各组内部离散程度不同”。
+
+怎样开始？
+
+1. 双击 EcoTally.exe，不需要安装 Python。
+2. 导入自己的 CSV/TSV，或先用 examples 文件夹中的 observations.csv 练习。
+3. 按界面提示选择问题、运行分析并导出结果。
+
+软件完全离线运行。Windows 若提示“未知发布者”，请先核对同目录
+EcoTally.exe.sha256 中的 SHA-256，而不要关闭系统安全功能。
+
+详细中文说明：README.zh-CN.md
+方法与限制：METHODOLOGY.md
+与相似生态工具的对照：ECOSYSTEM_COMPARISON.md

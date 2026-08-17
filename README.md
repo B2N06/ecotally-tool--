@@ -1,6 +1,8 @@
 # EcoTally
 
 [简体中文](README.zh-CN.md) · [Methods and formulas](METHODOLOGY.md) ·
+[Numerical validation](VALIDATION.md) ·
+[Similar-tool review](ECOSYSTEM_COMPARISON.md) ·
 [Contributing](CONTRIBUTING.md) · [Release notes](RELEASE_NOTES.md) ·
 [Roadmap](ROADMAP.md)
 
@@ -9,13 +11,17 @@
 Have a spreadsheet with sampling sites, species names, and counts? EcoTally
 turns it into an easy-to-read biodiversity report. It helps you see how many
 species were found, whether a community is dominated by a few species, how
-different sites are, and whether sampling may have missed species.
+different sites are, and whether sampling may have missed species. With a
+site-information table, it can also test whether replicated habitats or
+treatments differ in overall species composition.
 
 **Windows users can download `EcoTally.exe` and start without installing
 Python or writing code.** Choose a CSV/TSV file, select the questions you want
 to answer, and export the results. The app explains the main findings in plain
 language while keeping the full calculation details for coursework and
-reproducible research.
+reproducible research. Complete exports include copy-ready methods text,
+analysis tables, input hashes, and an editable vector ordination figure for
+use while preparing a paper.
 
 ![EcoTally Windows desktop interface](design-reference-desktop.png)
 
@@ -38,6 +44,12 @@ Hellinger-based LCBD and SCBD partitions identify unusually composed sites and
 the species contributing most to overall beta diversity.
 Pairwise Sørensen dissimilarity is partitioned into turnover and nestedness,
 distinguishing species replacement from richness differences.
+Bray-Curtis PCoA summarizes compositional separation among sites and exports
+all eigenvalue diagnostics needed to judge the two-dimensional view.
+One-way PERMANOVA tests two or more replicated groups with exact enumeration
+when the permutation space is small and fixed-seed Monte Carlo permutations
+otherwise. A paired centroid-based PERMDISP test checks whether apparent group
+separation may instead be accompanied by unequal within-group spread.
 
 ## Windows desktop app
 
@@ -117,6 +129,18 @@ python -m ecotally examples/observations.csv --format matrix
 python -m ecotally examples/observations.csv --format matrix --metric jaccard
 ```
 
+Create Bray-Curtis PCoA scores and a vector ordination figure:
+
+```shell
+python -m ecotally examples/observations.csv --pcoa-axes 2 \
+  --format bundle -o pcoa-analysis
+```
+
+The bundle contains `ordination.csv`, the full eigenvalue table,
+negative-eigenvalue diagnostics, and `ordination.svg`. Axis proportions use
+the sum of positive eigenvalues. A large negative eigenvalue is flagged because
+Bray-Curtis is not always exactly Euclidean.
+
 Analyze numeric functional traits:
 
 ```shell
@@ -155,8 +179,9 @@ dependencies:
 python -m ecotally examples/observations.csv --format svg -o diversity.svg
 ```
 
-Export a self-describing analysis bundle with full JSON, a manifest, and one
-CSV per non-empty report section:
+Export a self-describing analysis bundle with full JSON, Markdown, manuscript
+methods text, a SHA-256 manifest, one CSV per non-empty report section, and the
+PCoA figure when ordination is enabled:
 
 ```shell
 python -m ecotally examples/observations.csv --format bundle -o analysis
@@ -196,12 +221,33 @@ The report defines the effect as `mean(group_b) - mean(group_a)`, with group
 names sorted for deterministic direction, and reports a corrected two-sided
 permutation p-value.
 
+Test whether replicated habitats differ in their full community composition:
+
+```shell
+python -m ecotally examples/observations.csv \
+  --site-metadata examples/site-metadata.csv --group-by habitat \
+  --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --format bundle -o paper-analysis
+```
+
+PERMANOVA reports sums of squares, pseudo-F, R², p-value, group sizes,
+permutation mode, and seed. The same command automatically runs centroid-based
+PERMDISP and exports the F statistic, p-value, group mean/median/SD distances,
+and every site's distance to its group centroid. Each group must contain at
+least two non-empty sites. A significant PERMDISP result indicates unequal
+spread, so interpret the paired PERMANOVA cautiously. Both tests currently use
+unrestricted label permutations and should not be used for blocked, paired,
+repeated-measures, temporal, or spatially constrained designs.
+
 ## Development
 
 ```shell
 python -m pip install -e .
 python -m unittest discover -s tests
 ```
+
+Release-level numerical cross-checks are recorded in
+[VALIDATION.md](VALIDATION.md).
 
 ## Data conventions
 

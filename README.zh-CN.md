@@ -1,6 +1,8 @@
 # EcoTally
 
 [English](README.md) · [方法与公式](METHODOLOGY.md) ·
+[数值验证](VALIDATION.md) ·
+[相似工具对照](ECOSYSTEM_COMPARISON.md) ·
 [参与贡献](CONTRIBUTING.md) · [发行说明](RELEASE_NOTES.md) ·
 [路线图](ROADMAP.md)
 
@@ -9,16 +11,21 @@
 如果你手里有一张记录了“样方、物种、数量”的表格，EcoTally 可以把它变成
 容易阅读的生物多样性报告。它能帮你看出：每个样方有多少种生物、群落是否
 被少数优势种控制、不同样方差别有多大，以及本次采样是否可能漏掉了一些物种。
+如果再提供一张样方信息表，它还能检验多个重复样方所属的生境或处理组在整体
+物种组成上是否存在差异。
 
 **Windows 用户直接下载 `EcoTally.exe` 就能使用，不需要安装 Python，也不用
 写代码。** 选择 CSV/TSV 表格、勾选想回答的问题，然后查看或导出结果。软件会
 用简单语言说明主要发现，同时保留课程作业和可复现研究需要的完整计算结果。
+完整导出包还包含可直接修改的论文 Methods 文本、分析表、输入文件哈希和
+可编辑的 PCoA 矢量图，方便整理发表论文的补充材料。
 
 ![EcoTally Windows 桌面界面](design-reference-desktop.png)
 
 EcoTally 是一个轻量、透明、可复现的开源群落生态学工具。它读取物种丰度
-数据，生成 α、β、γ 多样性、采样完整度、稀释曲线、功能多样性和数据质量
-报告。核心功能只依赖 Python 标准库，便于审计计算过程和长期保存工作流。
+数据，生成 α、β、γ 多样性、采样完整度、稀释曲线、功能多样性、PCoA、
+PERMANOVA、PERMDISP 和数据质量报告。核心功能只依赖 Python 标准库，便于审计计算
+过程和长期保存工作流。
 
 ## Windows 桌面版
 
@@ -74,10 +81,14 @@ python -m ecotally examples/observations.csv --traits examples/traits.csv \
 python -m ecotally examples/observations.csv --format matrix \
   --metric bray_curtis
 
+# 计算 Bray–Curtis PCoA；完整包内含坐标、特征值、诊断与 SVG 图
+python -m ecotally examples/observations.csv --pcoa-axes 2 \
+  --format bundle -o pcoa-analysis
+
 # 生成无额外绘图库依赖的矢量图
 python -m ecotally examples/observations.csv --format svg -o diversity.svg
 
-# 导出完整 JSON、清单和各报告分区 CSV
+# 导出完整 JSON、Markdown、Methods、带校验哈希的清单和各报告分区 CSV
 python -m ecotally examples/observations.csv --format bundle -o analysis
 
 # 联接处理组、年份、栖息地、坐标等样方元数据
@@ -93,6 +104,12 @@ python -m ecotally examples/observations.csv \
 python -m ecotally examples/observations.csv \
   --site-metadata examples/site-metadata.csv --group-by habitat \
   --group-metric shannon --group-permutations 999 --format markdown
+
+# 检验有重复样方的不同生境是否存在整体群落组成差异
+python -m ecotally examples/observations.csv \
+  --site-metadata examples/site-metadata.csv --group-by habitat \
+  --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --format bundle -o paper-analysis
 ```
 
 ## 结果解释
@@ -107,15 +124,27 @@ python -m ecotally examples/observations.csv \
 - 报告包含 Berger–Parker 优势度以及可直接绘图的等级–丰度数据。
 - LCBD 与 SCBD 分解会指出组成最独特的样方和推动整体差异的物种。
 - Sørensen 差异会分解为物种替代与丰富度嵌套两部分。
+- PCoA 使用 Bray–Curtis 距离；报告会列出全部特征值，并在负特征值较大时
+  提醒二维图不能精确表示原始距离。
+- PERMANOVA 报告平方和、pseudo-F、R²、p 值、组大小、置换方式和随机种子；
+  每组至少需要两个非空样方。
+- 运行 PERMANOVA 时会自动配套运行 centroid PERMDISP，报告各组和各样方到
+  组中心的距离，用来判断组内离散程度是否不同。
 
 使用 `--lcbd-permutations 999` 可对 LCBD 运行可复现的物种列置换检验。
+
+PERMANOVA 既可能反映组中心差异，也可能受组内离散程度影响。若 PERMDISP
+显著，说明各组内部的离散程度不同，PERMANOVA 需要谨慎解释。当前版本只支持
+一个分组因子和不受限标签置换，不适用于区组、配对、重复测量、时间或空间约束
+设计。
 
 完整定义、公式和边界条件见 [METHODOLOGY.md](METHODOLOGY.md)。
 
 ## 可复现性
 
-JSON 和 Markdown 报告包含 EcoTally 版本、运行参数、输入文件名和 SHA-256
-哈希。相同数据与参数会产生相同的 Bootstrap 结果。
+JSON、Markdown 和 `methods.md` 包含 EcoTally 版本、运行参数、输入文件名和
+SHA-256 哈希。相同数据与参数会产生相同的 Bootstrap、PCoA 和置换结果。
+独立数值交叉验证见 [VALIDATION.md](VALIDATION.md)。
 
 ## 开源与引用
 

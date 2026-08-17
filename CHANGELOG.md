@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.29.0 - 2026-08-17
+
+- Add centroid-based Bray-Curtis PERMDISP with exact small-sample enumeration,
+  fixed-seed Monte Carlo permutations, ANOVA components, and site distances.
+- Run PERMDISP automatically beside PERMANOVA and export dedicated result,
+  group-summary, and site-distance tables in analysis bundles.
+- Record the positive-PCoA-axis coordinate convention and negative-eigenvalue
+  ratio so the dispersion method is reproducible and its limitations visible.
+- Reproduce the scikit-bio documented centroid example (`F = 3.670816`) and
+  independently cross-check randomized statistics against NumPy.
+- Add a durable comparison of vegan, scikit-bio, QIIME 2, and iNEXT to guide
+  future compatibility and research features.
+
+## 0.28.0 - 2026-07-18
+
+- Add dependency-light Bray-Curtis PCoA with exported site scores,
+  eigenvalues, explained proportions, and negative-eigenvalue diagnostics.
+- Add one-way, multi-group PERMANOVA with exact small-sample enumeration,
+  reproducible Monte Carlo permutations, pseudo-F, R², and group-size tables.
+- Export an accessible, editable ordination SVG with equal coordinate scaling.
+- Add manuscript-ready `methods.md`, a Markdown report, and the ordination
+  figure to version 2 analysis bundles, with SHA-256 for every listed output.
+- Expand the example dataset to replicated edge and interior sites.
+- Validate the eigensolver against NumPy and PERMANOVA against an independent
+  projection-matrix calculation.
+- Preserve delayed desktop analysis errors so invalid input remains actionable.
+
 ## 0.27.6 - 2026-07-17
 
 - Exclude unused socket, TLS, HTTP, and browser-launch modules from the

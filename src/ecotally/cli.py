@@ -12,16 +12,22 @@ from pathlib import Path
 
 from . import __version__
 from .beta import compare_communities
-from .diversity import calculate_diversity, hill_number
-from .io import read_communities_csv, read_site_metadata_csv, read_traits_csv
-from .estimation import estimate_richness, expected_richness, rarefaction_curve
-from .summary import rank_abundance, summarize_dataset, summarize_species
-from .quality import audit_communities
-from .uncertainty import bootstrap_diversity
-from .functional import calculate_functional_diversity, standardize_traits
-from .svg import render_diversity_svg
 from .contribution import beta_contributions, lcbd_significance
-from .inference import permutation_group_difference
+from .diversity import calculate_diversity, hill_number
+from .estimation import estimate_richness, expected_richness, rarefaction_curve
+from .functional import calculate_functional_diversity, standardize_traits
+from .inference import (
+    bray_curtis_permdisp,
+    one_way_permanova,
+    permutation_group_difference,
+)
+from .io import read_communities_csv, read_site_metadata_csv, read_traits_csv
+from .ordination import bray_curtis_pcoa
+from .ordination_svg import render_ordination_svg
+from .quality import audit_communities
+from .summary import rank_abundance, summarize_dataset, summarize_species
+from .svg import render_diversity_svg
+from .uncertainty import bootstrap_diversity
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -109,6 +115,37 @@ def build_parser() -> argparse.ArgumentParser:
         default="shannon",
         help="site metric used by the two-group permutation test",
     )
+    parser.add_argument(
+        "--pcoa-axes",
+        type=int,
+        default=0,
+        metavar="N",
+        help="export N Bray-Curtis principal coordinate axes",
+    )
+    parser.add_argument(
+        "--permanova-permutations",
+        type=int,
+        default=0,
+        metavar="N",
+        help="test group composition with one-way Bray-Curtis PERMANOVA",
+    )
+    parser.add_argument(
+        "--permanova-seed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="random seed for Monte Carlo PERMANOVA permutations",
+    )
+    parser.add_argument(
+        "--permdisp-permutations",
+        type=int,
+        default=0,
+        metavar="N",
+        help=(
+            "test homogeneity of Bray-Curtis group dispersion; automatically "
+            "uses the PERMANOVA permutation count when omitted"
+        ),
+    )
     return parser
 
 
@@ -136,6 +173,10 @@ def analyze(
     group_by: str | None = None,
     group_permutations: int = 0,
     group_metric: str = "shannon",
+    pcoa_axes: int = 0,
+    permanova_permutations: int = 0,
+    permanova_seed: int | None = 0,
+    permdisp_permutations: int = 0,
 ) -> dict[str, list[dict[str, object]]]:
     communities = read_communities_csv(path, layout=layout)
     site_metadata = (
@@ -148,6 +189,15 @@ def analyze(
         raise ValueError("--group-by requires --site-metadata")
     if group_permutations and not group_by:
         raise ValueError("--group-permutations requires --group-by")
+    if pcoa_axes < 0:
+        raise ValueError("--pcoa-axes must be non-negative")
+    if permanova_permutations and not group_by:
+        raise ValueError("--permanova-permutations requires --group-by")
+    if permdisp_permutations and not group_by:
+        raise ValueError("--permdisp-permutations requires --group-by")
+    effective_permdisp_permutations = (
+        permdisp_permutations or permanova_permutations
+    )
     sites: list[dict[str, object]] = []
     uncertainty: list[dict[str, object]] = []
     rarefaction_rows: list[dict[str, object]] = []
@@ -208,6 +258,27 @@ def analyze(
             pairwise.append(
                 {"site_a": first, "site_b": second, "status": "undefined"}
             )
+    ordination: list[dict[str, object]] = []
+    ordination_axes: list[dict[str, object]] = []
+    ordination_diagnostics: list[dict[str, object]] = []
+    if pcoa_axes:
+        result = bray_curtis_pcoa(communities, dimensions=pcoa_axes)
+        ordination = result.coordinate_rows()
+        for row in ordination:
+            site = str(row["site"])
+            row.update(
+                {
+                    f"meta_{key}": value
+                    for key, value in site_metadata.get(site, {}).items()
+                }
+            )
+            if group_by:
+                row["group_by"] = group_by
+                row["group"] = site_metadata.get(site, {}).get(group_by, "")
+        ordination_axes = result.axis_rows()
+        ordination_diagnostics = [
+            result.diagnostic_row(metric="bray_curtis")
+        ]
     dataset = summarize_dataset(communities).to_dict()
     positive_totals = [
         sum(community.values())
@@ -236,6 +307,17 @@ def analyze(
         "group_by": group_by or "",
         "group_permutations": group_permutations,
         "group_metric": group_metric,
+        "pcoa_axes": pcoa_axes,
+        "pcoa_metric": "bray_curtis" if pcoa_axes else "",
+        "permanova_permutations": permanova_permutations,
+        "permanova_seed": permanova_seed,
+        "permdisp_permutations": effective_permdisp_permutations,
+        "permdisp_center": (
+            "centroid" if effective_permdisp_permutations else ""
+        ),
+        "permdisp_coordinate_space": (
+            "positive_pcoa_axes" if effective_permdisp_permutations else ""
+        ),
     }
     if traits_path:
         metadata["traits_file"] = traits_path.name
@@ -305,6 +387,53 @@ def analyze(
                 permutations=group_permutations,
             )
         )
+    permanova: list[dict[str, object]] = []
+    permanova_groups: list[dict[str, object]] = []
+    if permanova_permutations and group_by:
+        groups_by_site = {
+            site: values.get(group_by, "")
+            for site, values in site_metadata.items()
+        }
+        result = one_way_permanova(
+            communities,
+            groups_by_site,
+            group_by=group_by,
+            permutations=permanova_permutations,
+            seed=permanova_seed,
+        )
+        permanova = [result.to_dict()]
+        permanova_groups = result.group_rows()
+    permdisp: list[dict[str, object]] = []
+    permdisp_groups: list[dict[str, object]] = []
+    permdisp_sites: list[dict[str, object]] = []
+    if effective_permdisp_permutations and group_by:
+        groups_by_site = {
+            site: values.get(group_by, "")
+            for site, values in site_metadata.items()
+        }
+        try:
+            dispersion = bray_curtis_permdisp(
+                communities,
+                groups_by_site,
+                group_by=group_by,
+                permutations=effective_permdisp_permutations,
+                seed=permanova_seed,
+            )
+        except ValueError as exc:
+            permdisp = [
+                {
+                    "group_by": group_by,
+                    "metric": "bray_curtis",
+                    "center": "centroid",
+                    "coordinate_space": "positive_pcoa_axes",
+                    "status": "not_computable",
+                    "message": str(exc),
+                }
+            ]
+        else:
+            permdisp = [dispersion.to_dict()]
+            permdisp_groups = dispersion.group_rows()
+            permdisp_sites = dispersion.site_rows()
     contributions = beta_contributions(communities)
     return {
         "metadata": [metadata],
@@ -313,6 +442,9 @@ def analyze(
         "species": summarize_species(communities),
         "rank_abundance": rank_abundance(communities),
         "pairwise": pairwise,
+        "ordination": ordination,
+        "ordination_axes": ordination_axes,
+        "ordination_diagnostics": ordination_diagnostics,
         "quality": [issue.to_dict() for issue in audit_communities(communities)],
         "uncertainty": uncertainty,
         "rarefaction": rarefaction_rows,
@@ -328,6 +460,11 @@ def analyze(
         "metadata_issues": metadata_issues,
         "group_summary": group_summary,
         "group_test": group_test,
+        "permanova": permanova,
+        "permanova_groups": permanova_groups,
+        "permdisp": permdisp,
+        "permdisp_groups": permdisp_groups,
+        "permdisp_sites": permdisp_sites,
     }
 
 
@@ -380,11 +517,32 @@ def write_bundle(
                 _rows_to_csv(rows), encoding="utf-8"
             )
             written.append(filename)
+    (output_dir / "report.md").write_text(
+        render_markdown(report),
+        encoding="utf-8",
+    )
+    written.append("report.md")
+    (output_dir / "methods.md").write_text(
+        render_methods(report),
+        encoding="utf-8",
+    )
+    written.append("methods.md")
+    if report.get("ordination"):
+        (output_dir / "ordination.svg").write_text(
+            render_ordination_svg(report),
+            encoding="utf-8",
+        )
+        written.append("ordination.svg")
+    checksums = {
+        filename: hashlib.sha256((output_dir / filename).read_bytes()).hexdigest()
+        for filename in written
+    }
     manifest = {
         "format": "ecotally-analysis-bundle",
-        "version": 1,
+        "version": 2,
         "ecotally_version": __version__,
         "files": written,
+        "sha256": checksums,
     }
     (output_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
@@ -456,6 +614,12 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("rank_abundance", []))
         + "\n## Pairwise beta diversity\n\n"
         + _markdown_table(report["pairwise"])
+        + "\n## Bray-Curtis principal coordinates\n\n"
+        + _markdown_table(report.get("ordination", []))
+        + "\n## PCoA eigenvalues and explained proportions\n\n"
+        + _markdown_table(report.get("ordination_axes", []))
+        + "\n## PCoA diagnostics\n\n"
+        + _markdown_table(report.get("ordination_diagnostics", []))
         + "\n## Data quality\n\n"
         + _markdown_table(report.get("quality", []))
         + "\n## Bootstrap uncertainty\n\n"
@@ -478,9 +642,151 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("group_summary", []))
         + "\n## Two-group permutation test\n\n"
         + _markdown_table(report.get("group_test", []))
+        + "\n## One-way PERMANOVA\n\n"
+        + _markdown_table(report.get("permanova", []))
+        + "\n## PERMANOVA group sizes\n\n"
+        + _markdown_table(report.get("permanova_groups", []))
+        + "\n## Homogeneity of multivariate dispersion (PERMDISP)\n\n"
+        + _markdown_table(report.get("permdisp", []))
+        + "\n## PERMDISP group summaries\n\n"
+        + _markdown_table(report.get("permdisp_groups", []))
+        + "\n## Site distances to group centroids\n\n"
+        + _markdown_table(report.get("permdisp_sites", []))
         + "\n_Metrics are calculated by EcoTally. See the project documentation "
         "for formulas and data conventions._\n"
     )
+
+
+def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
+    """Render manuscript-ready methods text with parameters and caveats."""
+
+    metadata = (report.get("metadata") or [{}])[0]
+    pcoa_axes = int(metadata.get("pcoa_axes", 0) or 0)
+    permanova = (report.get("permanova") or [{}])[0]
+    permdisp = (report.get("permdisp") or [{}])[0]
+    lines = [
+        "# Reproducible methods text",
+        "",
+        "## Suggested manuscript wording",
+        "",
+        (
+            "Community diversity was calculated with EcoTally "
+            f"v{metadata.get('ecotally_version', __version__)}. Species richness, "
+            "Shannon entropy, Simpson diversity (1 − Σp²), inverse Simpson "
+            "diversity, and Pielou evenness were calculated from site-level "
+            "abundances."
+        ),
+    ]
+    if pcoa_axes:
+        lines.append(
+            "Compositional differences among sites were summarized by principal "
+            "coordinates analysis (PCoA) of Bray–Curtis dissimilarities. "
+            f"The exported score table contains the first {pcoa_axes} requested "
+            "axis/axes; axis proportions use the sum of positive eigenvalues."
+        )
+    if permanova:
+        lines.append(
+            "Differences in community composition among "
+            f"{permanova['group_count']} levels of "
+            f"`{permanova['group_by']}` were tested with one-way PERMANOVA on "
+            "Bray–Curtis dissimilarities "
+            f"(pseudo-F = {float(permanova['pseudo_f']):.4g}, "
+            f"R² = {float(permanova['r_squared']):.4g}, "
+            f"p = {float(permanova['p_value']):.4g}; "
+            f"{permanova['permutation_mode']}, "
+            f"{permanova['permutations_evaluated']} labelings/permutations, "
+            f"seed {permanova['seed']})."
+        )
+    if permdisp and permdisp.get("status") != "not_computable":
+        lines.append(
+            "Homogeneity of multivariate dispersion was assessed with "
+            "centroid-based PERMDISP in the positive-eigenvalue Bray–Curtis "
+            "PCoA coordinate space "
+            f"(F = {float(permdisp['f_value']):.4g}, "
+            f"p = {float(permdisp['p_value']):.4g}; "
+            f"{permdisp['permutation_mode']}, "
+            f"{permdisp['permutations_evaluated']} labelings/permutations, "
+            f"seed {permdisp['seed']})."
+        )
+    elif permdisp:
+        lines.append(
+            "PERMDISP was requested but was not computable for this dataset: "
+            f"{permdisp.get('message', 'insufficient dispersion information')}."
+        )
+    lines.extend(
+        (
+            "",
+            "## Reproducibility record",
+            "",
+            f"- Community file: `{metadata.get('source_file', '')}`",
+            f"- Community SHA-256: `{metadata.get('source_sha256', '')}`",
+            f"- Input layout: `{metadata.get('input_layout', '')}`",
+            f"- Bootstrap replicates: {metadata.get('bootstrap_replicates', 0)}",
+            f"- Rarefaction points: {metadata.get('rarefaction_points', 0)}",
+            f"- PCoA axes requested: {pcoa_axes}",
+            (
+                "- PERMANOVA permutations requested: "
+                f"{metadata.get('permanova_permutations', 0)}"
+            ),
+            f"- PERMANOVA seed: {metadata.get('permanova_seed', 0)}",
+            (
+                "- PERMDISP permutations requested: "
+                f"{metadata.get('permdisp_permutations', 0)}"
+            ),
+            (
+                "- PERMDISP center and coordinates: "
+                f"{metadata.get('permdisp_center', '')}, "
+                f"{metadata.get('permdisp_coordinate_space', '')}"
+            ),
+            "",
+            "## Reporting cautions",
+            "",
+            "- PCoA is descriptive; axis orientation has no biological meaning.",
+            (
+                "- Bray–Curtis can yield negative PCoA eigenvalues. Inspect "
+                "`ordination_diagnostics.csv` before interpreting the plot."
+            ),
+            (
+                "- PERMANOVA can respond to differences in within-group "
+                "dispersion as well as group location. Check dispersion and "
+                "confirm that permutation units are exchangeable under the "
+                "sampling design."
+            ),
+            (
+                "- A significant PERMDISP result indicates unequal within-group "
+                "dispersion, not a difference in group centroids; interpret a "
+                "paired PERMANOVA cautiously."
+            ),
+            "- Do not interpret observational group differences as causal effects.",
+            "",
+            "## Method references",
+            "",
+            (
+                "- Anderson, M. J. (2001). A new method for non-parametric "
+                "multivariate analysis of variance. *Austral Ecology*, 26, 32–46. "
+                "https://doi.org/10.1111/j.1442-9993.2001.01070.pp.x"
+            ),
+            (
+                "- Gower, J. C. (1966). Some distance properties of latent root "
+                "and vector methods used in multivariate analysis. *Biometrika*, "
+                "53, 325–338."
+            ),
+            (
+                "- Anderson, M. J. (2006). Distance-based tests for homogeneity "
+                "of multivariate dispersions. *Biometrics*, 62, 245–253. "
+                "https://doi.org/10.1111/j.1541-0420.2005.00440.x"
+            ),
+            (
+                "- Legendre, P. & Anderson, M. J. (1999). Distance-based "
+                "redundancy analysis: testing multispecies responses in "
+                "multifactorial ecological experiments. *Ecological Monographs*, "
+                "69, 1–24. https://doi.org/10.1890/"
+                "0012-9615%281999%29069%5B0001%3ADBRATM%5D2.0.CO%3B2"
+            ),
+            "",
+        )
+    )
+    return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -493,12 +799,16 @@ def main(argv: list[str] | None = None) -> int:
             rarefaction=args.rarefaction,
             traits_path=args.traits,
             standardize_trait_values=args.standardize_traits,
-                hill_orders=args.hill_orders,
-                lcbd_permutations=args.lcbd_permutations,
-                site_metadata_path=args.site_metadata,
-                group_by=args.group_by,
-                group_permutations=args.group_permutations,
-                group_metric=args.group_metric,
+            hill_orders=args.hill_orders,
+            lcbd_permutations=args.lcbd_permutations,
+            site_metadata_path=args.site_metadata,
+            group_by=args.group_by,
+            group_permutations=args.group_permutations,
+            group_metric=args.group_metric,
+            pcoa_axes=args.pcoa_axes,
+            permanova_permutations=args.permanova_permutations,
+            permanova_seed=args.permanova_seed,
+            permdisp_permutations=args.permdisp_permutations,
         )
         if args.format == "bundle":
             if not args.output:

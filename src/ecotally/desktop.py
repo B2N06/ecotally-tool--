@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import math
 import tempfile
 import threading
@@ -13,14 +12,14 @@ from tkinter import (
     END,
     LEFT,
     RIGHT,
-    X,
-    Y,
     BooleanVar,
     Canvas,
     Frame,
     Label,
     StringVar,
     Tk,
+    X,
+    Y,
     filedialog,
     messagebox,
     ttk,
@@ -29,7 +28,6 @@ from tkinter import (
 from . import __version__
 from .cli import analyze, render, write_bundle
 from .io import _detect_delimiter, read_communities_csv
-
 
 COLORS = {
     "background": "#EEF3EF",
@@ -87,6 +85,7 @@ def analysis_options(
         "hill_orders": [0.0, 0.5, 1.0, 2.0, 3.0] if hill_profile else [],
         "traits_path": Path(traits_path) if traits_path else None,
         "standardize_trait_values": bool(traits_path),
+        "pcoa_axes": 2,
     }
 
 
@@ -149,6 +148,30 @@ def metric_guide_text() -> str:
         "怎么读：丰富度是物种数；Shannon 同时考虑物种数和丰度分布；"
         "Simpson（1 − Σp²）越高表示多样性越高；"
         "均匀度越接近 1，个体分布越均匀。"
+    )
+
+
+def ordination_summary_text(
+    report: dict[str, list[dict[str, object]]],
+) -> str:
+    """Explain the exported PCoA result without implying significance."""
+
+    axes = report.get("ordination_axes", [])
+    if not axes:
+        return ""
+    explained = sum(
+        float(row.get("proportion_explained", 0.0)) for row in axes[:2]
+    )
+    diagnostics = (report.get("ordination_diagnostics") or [{}])[0]
+    warning = (
+        "；存在较大的负特征值，解释图形前请查看诊断"
+        if diagnostics.get("substantial_negative_eigenvalues")
+        else ""
+    )
+    return (
+        f"群落组成：Bray–Curtis PCoA 前两轴解释了 "
+        f"{explained * 100:.1f}% 的正特征值总量{warning}。"
+        "完整报告含坐标表、轴信息和可编辑 SVG 图。"
     )
 
 
@@ -668,11 +691,17 @@ class EcoTallyDesktop:
             try:
                 report = analyze(self.source_path, **options)
             except (OSError, ValueError) as exc:
-                self.root.after(0, lambda: self._analysis_failed(str(exc)))
+                self._schedule_analysis_failure(str(exc))
                 return
             self.root.after(0, lambda: self._analysis_complete(report))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _schedule_analysis_failure(self, message: str) -> None:
+        self.root.after(
+            0,
+            lambda frozen_message=message: self._analysis_failed(frozen_message),
+        )
 
     def _analysis_failed(self, message: str) -> None:
         self.analysis_running = False
@@ -744,6 +773,20 @@ class EcoTallyDesktop:
             padx=14,
             pady=9,
         ).pack(fill=X, pady=(0, 12))
+        ordination_text = ordination_summary_text(report)
+        if ordination_text:
+            Label(
+                content,
+                text=ordination_text,
+                bg=COLORS["surface_alt"],
+                fg=COLORS["text"],
+                font=("Microsoft YaHei UI", 9),
+                justify=LEFT,
+                anchor="w",
+                wraplength=940,
+                padx=14,
+                pady=8,
+            ).pack(fill=X, pady=(0, 12))
 
         columns = (
             "site",
@@ -850,12 +893,10 @@ class EcoTallyDesktop:
             return
         output = Path(directory) / "EcoTally-analysis"
         files = write_bundle(self.report, output)
-        markdown = render(self.report, "markdown")
-        (output / "report.md").write_text(markdown, encoding="utf-8")
         self.status_text.set("完整报告已导出")
         messagebox.showinfo(
             "导出完成",
-            f"已生成 {len(files) + 1} 个文件：\n{output}",
+            f"已生成 {len(files)} 个文件：\n{output}",
         )
 
     def show_help(self) -> None:
@@ -870,6 +911,7 @@ class EcoTallyDesktop:
             "3. 阅读结果\n"
             "先看数据质量，再比较丰富度、Shannon 和均匀度。\n"
             f"{metric_guide_text()}\n"
+            "PCoA 图展示样方组成的相对距离，不直接代表统计显著性。\n"
             "不要把描述性差异直接当作因果结论。\n\n"
             "遇到问题时，可先用左侧“载入示例数据”检查软件是否正常。"
         )
@@ -887,12 +929,13 @@ class EcoTallyDesktop:
     def show_about(self) -> None:
         self._clear_main()
         self._activate_nav("about")
-        self._header("关于 EcoTally", "透明、轻量、为学习群落生态学而做。")
+        self._header("关于 EcoTally", "透明、轻量，服务群落生态学习与可复现研究。")
         Label(
             self.main,
             text=(
                 f"EcoTally {__version__}\n\n"
                 "它把物种丰度表转换成容易阅读的多样性报告，"
+                "支持 PCoA、PERMANOVA 和论文辅助导出；"
                 "计算过程可追溯，并记录输入文件哈希与分析参数。\n\n"
                 "开源许可证：MIT\n"
                 "项目主页：https://github.com/B2N06/ecotally-tool--"

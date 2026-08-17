@@ -1,12 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from ecotally.desktop import (
     COLORS,
     EcoTallyDesktop,
     analysis_options,
     metric_guide_text,
+    ordination_summary_text,
     plain_language_summary,
     preview_tabular_file,
 )
@@ -23,6 +25,19 @@ class DesktopLogicTests(unittest.TestCase):
         app = EcoTallyDesktop.__new__(EcoTallyDesktop)
         app.analysis_running = True
         app.start_analysis()
+
+    def test_analysis_failure_message_survives_delayed_callback(self):
+        callbacks = []
+        app = EcoTallyDesktop.__new__(EcoTallyDesktop)
+        app.root = Mock()
+        app.root.after.side_effect = lambda _delay, callback: callbacks.append(
+            callback
+        )
+        app._analysis_failed = Mock()
+        app._schedule_analysis_failure("bad abundance on line 4")
+        self.assertEqual(len(callbacks), 1)
+        callbacks[0]()
+        app._analysis_failed.assert_called_once_with("bad abundance on line 4")
 
     def test_selected_file_state_is_visually_distinct(self):
         self.assertNotEqual(COLORS["background"], COLORS["surface"])
@@ -53,6 +68,7 @@ class DesktopLogicTests(unittest.TestCase):
         self.assertEqual(options["rarefaction"], 12)
         self.assertEqual(options["hill_orders"], [0, 0.5, 1, 2, 3])
         self.assertTrue(options["standardize_trait_values"])
+        self.assertEqual(options["pcoa_axes"], 2)
 
     def test_plain_language_summary(self):
         report = {
@@ -122,6 +138,21 @@ class DesktopLogicTests(unittest.TestCase):
         summary = plain_language_summary(report)
         self.assertIn("north、south 的物种丰富度并列最高", summary)
         self.assertIn("north、south 的个体分布并列最均匀", summary)
+
+    def test_ordination_summary_reports_explained_axes_and_warning(self):
+        report = {
+            "ordination_axes": [
+                {"proportion_explained": 0.6},
+                {"proportion_explained": 0.25},
+            ],
+            "ordination_diagnostics": [
+                {"substantial_negative_eigenvalues": True}
+            ],
+        }
+        summary = ordination_summary_text(report)
+        self.assertIn("85.0%", summary)
+        self.assertIn("负特征值", summary)
+        self.assertIn("SVG", summary)
 
 
 if __name__ == "__main__":

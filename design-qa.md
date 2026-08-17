@@ -52,3 +52,19 @@
 - P3: add a native application icon in a later release.
 
 final result: passed
+
+## EcoTally 0.28.0 follow-up
+
+- The results view was extended with a concise PCoA interpretation block while
+  retaining the bottom-reserved export controls.
+- The exported 900 × 640 ordination SVG was rendered at 144 dpi and inspected
+  from `build/validation-v0.28.0/ordination-preview-4.png`.
+- Equal coordinate scaling is preserved; title, diagnostic warning, axes,
+  direct site labels, group legend, and provenance footer are visible without
+  clipping.
+- Group identity uses color plus shape, with unique combinations for up to
+  25 groups rather than relying on color alone.
+- The example's substantial negative eigenvalue is surfaced above the plotting
+  area instead of being hidden in a table.
+
+final result for 0.28.0: passed
