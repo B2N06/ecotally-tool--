@@ -1,4 +1,5 @@
 import unittest
+from itertools import product
 
 from ecotally.inference import (
     bray_curtis_permdisp,
@@ -66,6 +67,183 @@ class InferenceTests(unittest.TestCase):
                 {"group_by": "treatment", "group": "B", "site_count": 2},
             ],
         )
+        self.assertEqual(result.permutation_design.scheme, "unrestricted")
+        self.assertEqual(result.permutation_design.unique_labelings, 6)
+
+    def test_permanova_exact_permutations_stay_within_pairs(self):
+        communities = {
+            "a1": {"x": 10, "y": 0},
+            "b1": {"x": 8, "y": 2},
+            "a2": {"x": 9, "y": 1},
+            "b2": {"x": 4, "y": 6},
+            "a3": {"x": 8, "y": 2},
+            "b3": {"x": 2, "y": 8},
+            "a4": {"x": 7, "y": 3},
+            "b4": {"x": 1, "y": 9},
+        }
+        groups = {site: site[0].upper() for site in communities}
+        pairs = {site: f"pair-{site[1]}" for site in communities}
+        result = one_way_permanova(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+            permutation_blocks_by_site=pairs,
+            permutation_block="pair",
+        )
+        self.assertEqual(result.permutation_mode, "exact")
+        self.assertEqual(result.permutations_evaluated, 16)
+        self.assertEqual(result.permutation_design.scheme, "within_blocks")
+        self.assertEqual(result.permutation_design.block_count, 4)
+        self.assertEqual(result.permutation_design.exchangeable_block_count, 4)
+        self.assertEqual(result.permutation_design.unique_labelings, 16)
+        self.assertEqual(len(result.permutation_block_rows()), 4)
+        self.assertEqual(
+            result.permutation_block_rows()[0]["group_counts"],
+            "A:1;B:1",
+        )
+
+        sites = sorted(communities)
+
+        def bray_curtis(first, second):
+            numerator = sum(
+                abs(communities[first][species] - communities[second][species])
+                for species in ("x", "y")
+            )
+            denominator = sum(
+                communities[first][species] + communities[second][species]
+                for species in ("x", "y")
+            )
+            return numerator / denominator
+
+        def reference_pseudo_f(labels_by_site):
+            total = sum(
+                bray_curtis(first, second) ** 2
+                for offset, first in enumerate(sites[:-1])
+                for second in sites[offset + 1 :]
+            ) / len(sites)
+            within = 0.0
+            for group in ("A", "B"):
+                members = [site for site in sites if labels_by_site[site] == group]
+                within += sum(
+                    bray_curtis(first, second) ** 2
+                    for offset, first in enumerate(members[:-1])
+                    for second in members[offset + 1 :]
+                ) / len(members)
+            return (total - within) / (within / 6)
+
+        observed = reference_pseudo_f(groups)
+        reference_statistics = []
+        for flips in product((False, True), repeat=4):
+            labeling = dict(groups)
+            for pair, flip in enumerate(flips, start=1):
+                if flip:
+                    labeling[f"a{pair}"], labeling[f"b{pair}"] = (
+                        labeling[f"b{pair}"],
+                        labeling[f"a{pair}"],
+                    )
+            reference_statistics.append(reference_pseudo_f(labeling))
+        reference_p = sum(
+            statistic + 1e-12 >= observed for statistic in reference_statistics
+        ) / len(reference_statistics)
+        self.assertAlmostEqual(result.p_value, reference_p)
+
+    def test_restricted_permanova_monte_carlo_is_reproducible(self):
+        communities = {}
+        groups = {}
+        pairs = {}
+        for pair in range(1, 9):
+            communities[f"a{pair}"] = {"x": 18 - pair, "y": pair}
+            communities[f"b{pair}"] = {"x": pair, "y": 18 - pair}
+            groups[f"a{pair}"] = "A"
+            groups[f"b{pair}"] = "B"
+            pairs[f"a{pair}"] = pairs[f"b{pair}"] = f"pair-{pair}"
+        first = one_way_permanova(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+            seed=47,
+            permutation_blocks_by_site=pairs,
+            permutation_block="pair",
+        )
+        second = one_way_permanova(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+            seed=47,
+            permutation_blocks_by_site=pairs,
+            permutation_block="pair",
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(first.permutation_mode, "monte_carlo")
+        self.assertEqual(first.permutations_evaluated, 99)
+        self.assertEqual(first.permutation_design.unique_labelings, 256)
+
+    def test_restricted_design_supports_multiple_groups_per_block(self):
+        communities = {
+            "a1": {"x": 10, "y": 0, "z": 0},
+            "b1": {"x": 0, "y": 10, "z": 0},
+            "c1": {"x": 0, "y": 0, "z": 10},
+            "a2": {"x": 8, "y": 1, "z": 1},
+            "b2": {"x": 1, "y": 8, "z": 1},
+            "c2": {"x": 1, "y": 1, "z": 8},
+        }
+        groups = {site: site[0].upper() for site in communities}
+        blocks = {site: f"block-{site[1]}" for site in communities}
+        result = one_way_permanova(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+            permutation_blocks_by_site=blocks,
+            permutation_block="block",
+        )
+        self.assertEqual(result.group_count, 3)
+        self.assertEqual(result.permutation_mode, "exact")
+        self.assertEqual(result.permutations_evaluated, 36)
+        self.assertEqual(result.permutation_design.unique_labelings, 36)
+        self.assertEqual(
+            result.permutation_block_rows()[0]["group_counts"],
+            "A:1;B:1;C:1",
+        )
+
+    def test_restricted_permutations_validate_block_metadata(self):
+        communities = {
+            "a1": {"x": 4, "y": 1},
+            "a2": {"x": 3, "y": 2},
+            "b1": {"x": 1, "y": 4},
+            "b2": {"x": 2, "y": 3},
+        }
+        groups = {"a1": "A", "a2": "A", "b1": "B", "b2": "B"}
+        with self.assertRaisesRegex(ValueError, "missing permutation block"):
+            one_way_permanova(
+                communities,
+                groups,
+                group_by="treatment",
+                permutations=99,
+                permutation_blocks_by_site={
+                    "a1": "pair-1",
+                    "a2": "pair-2",
+                    "b1": "pair-1",
+                },
+                permutation_block="pair",
+            )
+        with self.assertRaisesRegex(ValueError, "at least one block"):
+            one_way_permanova(
+                communities,
+                groups,
+                group_by="treatment",
+                permutations=99,
+                permutation_blocks_by_site={
+                    "a1": "A-only",
+                    "a2": "A-only",
+                    "b1": "B-only",
+                    "b2": "B-only",
+                },
+                permutation_block="pair",
+            )
 
     def test_permanova_requires_replication_and_variation(self):
         with self.assertRaisesRegex(ValueError, "at least two non-empty sites"):
@@ -120,11 +298,24 @@ class InferenceTests(unittest.TestCase):
         self.assertAlmostEqual(scaled.f_value, result.f_value, places=9)
         self.assertEqual(scaled.p_value, result.p_value)
 
+        paired = one_way_permdisp(
+            distances,
+            ["G1", "G1", "G1", "G2", "G2", "G2"],
+            group_by="treatment",
+            sites=["s1", "s2", "s3", "s4", "s5", "s6"],
+            permutations=99,
+            blocks=["p1", "p2", "p3", "p1", "p2", "p3"],
+            permutation_block="pair",
+        )
+        self.assertEqual(paired.permutation_mode, "exact")
+        self.assertEqual(paired.permutations_evaluated, 8)
+        self.assertEqual(paired.permutation_design.scheme, "within_blocks")
+        self.assertEqual(len(paired.permutation_block_rows()), 3)
+
     def test_permdisp_monte_carlo_is_reproducible(self):
         coordinates = [0.0, 0.1, 0.4, 0.9, 1.5, 3.0, 3.2, 3.6, 4.1, 5.0]
         distances = [
-            [abs(first - second) for second in coordinates]
-            for first in coordinates
+            [abs(first - second) for second in coordinates] for first in coordinates
         ]
         labels = ["A"] * 5 + ["B"] * 5
         first = one_way_permdisp(

@@ -86,18 +86,29 @@ For `n` sites in `g` groups, EcoTally calculates Bray–Curtis distances and:
 - `pseudo-F = [SS_between/(g-1)] / [SS_within/(n-g)]`;
 - `R² = SS_between / SS_total`.
 
-Group labels are permuted while group sizes remain fixed. When the complete
-set of unique labelings contains at most the requested number plus the
+Group labels are permuted while group sizes remain fixed. Without
+`--permutation-block`, labels can move among every included site. With
+`--permutation-block FIELD`, labels can move only among sites sharing the same
+non-empty value of `FIELD`; the label multiset within every block is preserved.
+For blocks `h`, the number of allowed labelings is
+`Πₕ[nₕ! / Πgroups nₕ,group!]`. At least one block must contain more than one
+group so that a label can move. Blocks containing one group are retained in
+the audit table but contribute one possible labeling.
+
+When the complete allowed set contains at most the requested number plus the
 observed labeling (and no more than 100,000 labelings), EcoTally enumerates it
-exactly. Otherwise it uses reproducible Monte Carlo permutations and the
-finite-randomization correction `(b+1)/(B+1)`. At least two non-empty sites
-per group are required.
+exactly, including the observed labeling. Otherwise it uses reproducible
+Monte Carlo permutations and the finite-randomization correction
+`(b+1)/(B+1)`. Monte Carlo shuffling also occurs independently within each
+block. At least two non-empty sites per group are required.
 
 PERMANOVA can respond to differences in multivariate dispersion as well as
 group location. EcoTally therefore runs PERMDISP automatically when PERMANOVA
-is requested. The current implementation is one-factor and uses unrestricted
-label permutations, so it is not appropriate for blocked, paired,
-repeated-measures, temporal, or spatially constrained designs.
+is requested. The current implementation is one-factor. Restricted
+permutations control the randomization scheme but do not add the block as an
+explanatory term, estimate a block effect, or remove temporal/spatial
+autocorrelation. They are appropriate only when labels are exchangeable within
+the stated blocks under the sampling design.
 
 ## Homogeneity of multivariate dispersion (PERMDISP)
 
@@ -116,13 +127,18 @@ largest-negative to largest-positive eigenvalue ratio. A large ratio warns
 that excluding negative axes can materially affect the Euclidean coordinate
 representation; EcoTally does not silently apply a correction.
 
-Group labels are permuted with fixed group sizes. The exact-enumeration and
-Monte Carlo rules are the same as PERMANOVA. Outputs include group mean,
+Group labels are permuted with fixed group sizes. The unrestricted or
+within-block exact-enumeration and Monte Carlo rules are the same as
+PERMANOVA. Outputs include group mean,
 median, and sample standard deviation of distances and every site's distance
 to its group centroid. A significant result supports unequal dispersion, not
 a difference between group centroids. With too little within-group variation,
 the report marks PERMDISP as not computable rather than suppressing the paired
 PERMANOVA result.
+
+PERMANOVA and PERMDISP share one permutation design and therefore report the
+same scheme, block field, number of blocks, exchangeable-block count, total
+allowed labelings, and block-by-block group counts.
 
 ## Functional diversity
 

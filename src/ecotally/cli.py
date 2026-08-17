@@ -17,6 +17,7 @@ from .diversity import calculate_diversity, hill_number
 from .estimation import estimate_richness, expected_richness, rarefaction_curve
 from .functional import calculate_functional_diversity, standardize_traits
 from .inference import (
+    PermdispNotComputableError,
     bray_curtis_permdisp,
     one_way_permanova,
     permutation_group_difference,
@@ -36,7 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("input", type=Path, help="long-form CSV input")
-    parser.add_argument("-o", "--output", type=Path, help="output file (default: stdout)")
+    parser.add_argument(
+        "-o", "--output", type=Path, help="output file (default: stdout)"
+    )
     parser.add_argument(
         "--format",
         choices=("csv", "json", "markdown", "matrix", "svg", "bundle"),
@@ -146,6 +149,14 @@ def build_parser() -> argparse.ArgumentParser:
             "uses the PERMANOVA permutation count when omitted"
         ),
     )
+    parser.add_argument(
+        "--permutation-block",
+        metavar="FIELD",
+        help=(
+            "restrict PERMANOVA/PERMDISP label permutations within levels of "
+            "this site metadata field"
+        ),
+    )
     return parser
 
 
@@ -177,6 +188,7 @@ def analyze(
     permanova_permutations: int = 0,
     permanova_seed: int | None = 0,
     permdisp_permutations: int = 0,
+    permutation_block: str | None = None,
 ) -> dict[str, list[dict[str, object]]]:
     communities = read_communities_csv(path, layout=layout)
     site_metadata = (
@@ -195,9 +207,13 @@ def analyze(
         raise ValueError("--permanova-permutations requires --group-by")
     if permdisp_permutations and not group_by:
         raise ValueError("--permdisp-permutations requires --group-by")
-    effective_permdisp_permutations = (
-        permdisp_permutations or permanova_permutations
-    )
+    if permutation_block and not site_metadata_path:
+        raise ValueError("--permutation-block requires --site-metadata")
+    if permutation_block and not (permanova_permutations or permdisp_permutations):
+        raise ValueError(
+            "--permutation-block requires PERMANOVA or PERMDISP permutations"
+        )
+    effective_permdisp_permutations = permdisp_permutations or permanova_permutations
     sites: list[dict[str, object]] = []
     uncertainty: list[dict[str, object]] = []
     rarefaction_rows: list[dict[str, object]] = []
@@ -207,10 +223,7 @@ def analyze(
         row: dict[str, object] = {"site": site}
         if site in site_metadata:
             row.update(
-                {
-                    f"meta_{key}": value
-                    for key, value in site_metadata[site].items()
-                }
+                {f"meta_{key}": value for key, value in site_metadata[site].items()}
             )
         try:
             result = calculate_diversity(communities[site].values())
@@ -251,13 +264,9 @@ def analyze(
     for first, second in combinations(sorted(communities), 2):
         try:
             result = compare_communities(communities[first], communities[second])
-            pairwise.append(
-                {"site_a": first, "site_b": second, **result.to_dict()}
-            )
+            pairwise.append({"site_a": first, "site_b": second, **result.to_dict()})
         except ValueError:
-            pairwise.append(
-                {"site_a": first, "site_b": second, "status": "undefined"}
-            )
+            pairwise.append({"site_a": first, "site_b": second, "status": "undefined"})
     ordination: list[dict[str, object]] = []
     ordination_axes: list[dict[str, object]] = []
     ordination_diagnostics: list[dict[str, object]] = []
@@ -276,9 +285,7 @@ def analyze(
                 row["group_by"] = group_by
                 row["group"] = site_metadata.get(site, {}).get(group_by, "")
         ordination_axes = result.axis_rows()
-        ordination_diagnostics = [
-            result.diagnostic_row(metric="bray_curtis")
-        ]
+        ordination_diagnostics = [result.diagnostic_row(metric="bray_curtis")]
     dataset = summarize_dataset(communities).to_dict()
     positive_totals = [
         sum(community.values())
@@ -312,18 +319,15 @@ def analyze(
         "permanova_permutations": permanova_permutations,
         "permanova_seed": permanova_seed,
         "permdisp_permutations": effective_permdisp_permutations,
-        "permdisp_center": (
-            "centroid" if effective_permdisp_permutations else ""
-        ),
+        "permdisp_center": ("centroid" if effective_permdisp_permutations else ""),
         "permdisp_coordinate_space": (
             "positive_pcoa_axes" if effective_permdisp_permutations else ""
         ),
+        "permutation_block": permutation_block or "",
     }
     if traits_path:
         metadata["traits_file"] = traits_path.name
-        metadata["traits_sha256"] = hashlib.sha256(
-            traits_path.read_bytes()
-        ).hexdigest()
+        metadata["traits_sha256"] = hashlib.sha256(traits_path.read_bytes()).hexdigest()
     if site_metadata_path:
         metadata["site_metadata_file"] = site_metadata_path.name
         metadata["site_metadata_sha256"] = hashlib.sha256(
@@ -351,11 +355,11 @@ def analyze(
         )
     group_summary: list[dict[str, object]] = []
     if group_by:
-        known_fields = {
-            field for values in site_metadata.values() for field in values
-        }
+        known_fields = {field for values in site_metadata.values() for field in values}
         if group_by not in known_fields:
             raise ValueError(f"site metadata has no field '{group_by}'")
+        if permutation_block and permutation_block not in known_fields:
+            raise ValueError(f"site metadata has no field '{permutation_block}'")
         groups: dict[str, dict[str, dict[str, float]]] = {}
         for site, community in communities.items():
             group = site_metadata.get(site, {}).get(group_by, "")
@@ -365,9 +369,7 @@ def analyze(
             raise ValueError(f"site metadata field '{group_by}' has no usable values")
         for group, group_communities in sorted(groups.items()):
             result = summarize_dataset(group_communities).to_dict()
-            group_summary.append(
-                {"group_by": group_by, "group": group, **result}
-            )
+            group_summary.append({"group_by": group_by, "group": group, **result})
     group_test: list[dict[str, object]] = []
     if group_permutations and group_by:
         values_by_site = {
@@ -376,8 +378,7 @@ def analyze(
             if group_metric in row
         }
         groups_by_site = {
-            site: values.get(group_by, "")
-            for site, values in site_metadata.items()
+            site: values.get(group_by, "") for site, values in site_metadata.items()
         }
         group_test.append(
             permutation_group_difference(
@@ -389,10 +390,18 @@ def analyze(
         )
     permanova: list[dict[str, object]] = []
     permanova_groups: list[dict[str, object]] = []
+    permutation_blocks: list[dict[str, object]] = []
+    blocks_by_site = (
+        {
+            site: values.get(permutation_block, "")
+            for site, values in site_metadata.items()
+        }
+        if permutation_block
+        else None
+    )
     if permanova_permutations and group_by:
         groups_by_site = {
-            site: values.get(group_by, "")
-            for site, values in site_metadata.items()
+            site: values.get(group_by, "") for site, values in site_metadata.items()
         }
         result = one_way_permanova(
             communities,
@@ -400,16 +409,18 @@ def analyze(
             group_by=group_by,
             permutations=permanova_permutations,
             seed=permanova_seed,
+            permutation_blocks_by_site=blocks_by_site,
+            permutation_block=permutation_block,
         )
         permanova = [result.to_dict()]
         permanova_groups = result.group_rows()
+        permutation_blocks = result.permutation_block_rows()
     permdisp: list[dict[str, object]] = []
     permdisp_groups: list[dict[str, object]] = []
     permdisp_sites: list[dict[str, object]] = []
     if effective_permdisp_permutations and group_by:
         groups_by_site = {
-            site: values.get(group_by, "")
-            for site, values in site_metadata.items()
+            site: values.get(group_by, "") for site, values in site_metadata.items()
         }
         try:
             dispersion = bray_curtis_permdisp(
@@ -418,22 +429,31 @@ def analyze(
                 group_by=group_by,
                 permutations=effective_permdisp_permutations,
                 seed=permanova_seed,
+                permutation_blocks_by_site=blocks_by_site,
+                permutation_block=permutation_block,
             )
-        except ValueError as exc:
-            permdisp = [
-                {
-                    "group_by": group_by,
-                    "metric": "bray_curtis",
-                    "center": "centroid",
-                    "coordinate_space": "positive_pcoa_axes",
-                    "status": "not_computable",
-                    "message": str(exc),
-                }
-            ]
+        except PermdispNotComputableError as exc:
+            row: dict[str, object] = {
+                "group_by": group_by,
+                "metric": "bray_curtis",
+                "center": "centroid",
+                "coordinate_space": "positive_pcoa_axes",
+                "status": "not_computable",
+                "message": str(exc),
+            }
+            if exc.permutation_design is not None:
+                row.update(exc.permutation_design.summary_dict())
+                if not permutation_blocks:
+                    permutation_blocks = exc.permutation_design.block_rows(
+                        group_by=group_by
+                    )
+            permdisp = [row]
         else:
             permdisp = [dispersion.to_dict()]
             permdisp_groups = dispersion.group_rows()
             permdisp_sites = dispersion.site_rows()
+            if not permutation_blocks:
+                permutation_blocks = dispersion.permutation_block_rows()
     contributions = beta_contributions(communities)
     return {
         "metadata": [metadata],
@@ -462,6 +482,7 @@ def analyze(
         "group_test": group_test,
         "permanova": permanova,
         "permanova_groups": permanova_groups,
+        "permutation_blocks": permutation_blocks,
         "permdisp": permdisp,
         "permdisp_groups": permdisp_groups,
         "permdisp_sites": permdisp_sites,
@@ -513,9 +534,7 @@ def write_bundle(
     for section, rows in report.items():
         if rows:
             filename = f"{section}.csv"
-            (output_dir / filename).write_text(
-                _rows_to_csv(rows), encoding="utf-8"
-            )
+            (output_dir / filename).write_text(_rows_to_csv(rows), encoding="utf-8")
             written.append(filename)
     (output_dir / "report.md").write_text(
         render_markdown(report),
@@ -551,9 +570,7 @@ def write_bundle(
     return ["manifest.json", *written]
 
 
-def render_matrix(
-    report: dict[str, list[dict[str, object]]], metric: str
-) -> str:
+def render_matrix(report: dict[str, list[dict[str, object]]], metric: str) -> str:
     """Render a square, symmetric dissimilarity matrix as CSV."""
 
     field = f"{metric}_dissimilarity"
@@ -570,9 +587,7 @@ def render_matrix(
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(["site", *sites])
     for site in sites:
-        writer.writerow(
-            [site, *(values.get((site, other), "") for other in sites)]
-        )
+        writer.writerow([site, *(values.get((site, other), "") for other in sites)])
     return buffer.getvalue()
 
 
@@ -603,9 +618,7 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         "## Reproducibility metadata\n\n"
         + _markdown_table(report.get("metadata", []))
         + "\n"
-        "## Dataset overview\n\n"
-        + _markdown_table(report.get("dataset", []))
-        + "\n"
+        "## Dataset overview\n\n" + _markdown_table(report.get("dataset", [])) + "\n"
         "## Alpha diversity and sampling completeness\n\n"
         + _markdown_table(report["sites"])
         + "\n## Species occupancy\n\n"
@@ -646,6 +659,8 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("permanova", []))
         + "\n## PERMANOVA group sizes\n\n"
         + _markdown_table(report.get("permanova_groups", []))
+        + "\n## Permutation blocks\n\n"
+        + _markdown_table(report.get("permutation_blocks", []))
         + "\n## Homogeneity of multivariate dispersion (PERMDISP)\n\n"
         + _markdown_table(report.get("permdisp", []))
         + "\n## PERMDISP group summaries\n\n"
@@ -664,6 +679,17 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     pcoa_axes = int(metadata.get("pcoa_axes", 0) or 0)
     permanova = (report.get("permanova") or [{}])[0]
     permdisp = (report.get("permdisp") or [{}])[0]
+    permutation_result = permanova or permdisp
+    if permutation_result.get("permutation_scheme") == "within_blocks":
+        permutation_wording = (
+            "Treatment labels were permuted only within "
+            f"{permutation_result['permutation_block_count']} levels of "
+            f"`{permutation_result['permutation_block']}`; "
+            f"{permutation_result['exchangeable_block_count']} blocks allowed "
+            "label exchange."
+        )
+    else:
+        permutation_wording = "Labels were permuted without block restrictions."
     lines = [
         "# Reproducible methods text",
         "",
@@ -713,6 +739,8 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             "PERMDISP was requested but was not computable for this dataset: "
             f"{permdisp.get('message', 'insufficient dispersion information')}."
         )
+    if permanova or permdisp:
+        lines.append(permutation_wording)
     lines.extend(
         (
             "",
@@ -729,6 +757,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 f"{metadata.get('permanova_permutations', 0)}"
             ),
             f"- PERMANOVA seed: {metadata.get('permanova_seed', 0)}",
+            f"- Permutation block field: {metadata.get('permutation_block', '')}",
             (
                 "- PERMDISP permutations requested: "
                 f"{metadata.get('permdisp_permutations', 0)}"
@@ -755,7 +784,13 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             (
                 "- A significant PERMDISP result indicates unequal within-group "
                 "dispersion, not a difference in group centroids; interpret a "
-                "paired PERMANOVA cautiously."
+                "corresponding PERMANOVA cautiously."
+            ),
+            (
+                "- Restricted label permutations control the randomization "
+                "scheme but do not fit the block as an explanatory term. Use "
+                "them only when treatment labels are exchangeable within each "
+                "specified block."
             ),
             "- Do not interpret observational group differences as causal effects.",
             "",
@@ -809,6 +844,7 @@ def main(argv: list[str] | None = None) -> int:
             permanova_permutations=args.permanova_permutations,
             permanova_seed=args.permanova_seed,
             permdisp_permutations=args.permdisp_permutations,
+            permutation_block=args.permutation_block,
         )
         if args.format == "bundle":
             if not args.output:

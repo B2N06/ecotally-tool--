@@ -1,6 +1,6 @@
 """Small, transparent tools for community ecology."""
 
-__version__ = "0.29.0"
+__version__ = "0.30.0"
 
 from .beta import PairwiseResult, compare_communities
 from .contribution import beta_contributions, lcbd_significance
@@ -13,7 +13,9 @@ from .functional import (
 )
 from .inference import (
     PermanovaResult,
+    PermdispNotComputableError,
     PermdispResult,
+    PermutationDesign,
     bray_curtis_permdisp,
     one_way_permanova,
     one_way_permdisp,
@@ -51,6 +53,8 @@ __all__ = [
     "beta_contributions",
     "lcbd_significance",
     "permutation_group_difference",
+    "PermutationDesign",
+    "PermdispNotComputableError",
     "PermdispResult",
     "one_way_permdisp",
     "bray_curtis_permdisp",

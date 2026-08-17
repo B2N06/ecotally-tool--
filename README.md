@@ -49,7 +49,9 @@ all eigenvalue diagnostics needed to judge the two-dimensional view.
 One-way PERMANOVA tests two or more replicated groups with exact enumeration
 when the permutation space is small and fixed-seed Monte Carlo permutations
 otherwise. A paired centroid-based PERMDISP test checks whether apparent group
-separation may instead be accompanied by unequal within-group spread.
+separation may instead be accompanied by unequal within-group spread. For
+paired plots, blocks, or repeated sampling units, both tests can restrict label
+permutations within a site-metadata field and export a block-by-block audit.
 
 ## Windows desktop app
 
@@ -227,6 +229,7 @@ Test whether replicated habitats differ in their full community composition:
 python -m ecotally examples/observations.csv \
   --site-metadata examples/site-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --permutation-block transect \
   --format bundle -o paper-analysis
 ```
 
@@ -235,9 +238,12 @@ permutation mode, and seed. The same command automatically runs centroid-based
 PERMDISP and exports the F statistic, p-value, group mean/median/SD distances,
 and every site's distance to its group centroid. Each group must contain at
 least two non-empty sites. A significant PERMDISP result indicates unequal
-spread, so interpret the paired PERMANOVA cautiously. Both tests currently use
-unrestricted label permutations and should not be used for blocked, paired,
-repeated-measures, temporal, or spatially constrained designs.
+spread, so interpret the corresponding PERMANOVA cautiously. Without
+`--permutation-block`, labels are permuted across all included sites. With a
+field such as `transect`, labels are permuted only among sites in the same
+block; `permutation_blocks.csv` records every block and its group counts. This
+restriction changes the randomization scheme but does not fit block as a model
+term, so use it only when treatment labels are exchangeable within blocks.
 
 ## Development
 

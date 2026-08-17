@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.30.0 - 2026-08-17
+
+- Add metadata-defined within-block label permutations for one-way PERMANOVA
+  and centroid PERMDISP, suitable for exchangeable pairs and randomized blocks.
+- Enumerate the exact Cartesian product of unique within-block labelings when
+  feasible; otherwise shuffle labels only within blocks using the recorded seed
+  and finite-randomization correction.
+- Export the permutation scheme, block field, total and exchangeable block
+  counts, number of allowed labelings, and `permutation_blocks.csv` audit table.
+- Add a paired-transect example, manuscript methods wording, English and Chinese
+  user guidance, and an independent 16-labeling reference regression test.
+- Stop treating invalid PERMDISP inputs as valid but degenerate results: only
+  mathematically non-computable dispersion cases now receive the explicit
+  `not_computable` report status.
+- Fix desktop result-page clipping when PCoA and group-inference explanations
+  are both present, while keeping the site table expandable.
+- Add a repeatable Windows release packager and store its per-file checksum
+  manifest as UTF-8 so Chinese filenames remain verifiable after extraction.
+
 ## 0.29.0 - 2026-08-17
 
 - Add centroid-based Bray-Curtis PERMDISP with exact small-sample enumeration,

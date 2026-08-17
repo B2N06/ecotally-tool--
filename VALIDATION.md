@@ -3,6 +3,29 @@
 EcoTally keeps the production runtime dependency-light, but release validation
 uses independent numerical implementations when available.
 
+## EcoTally 0.30.0
+
+Validation date: 2026-08-17.
+
+### Restricted exact permutations
+
+A permanent reference test uses four paired blocks, with one site from each of
+two groups in every block. A separate test implementation calculates
+Bray-Curtis dissimilarities directly, recomputes the PERMANOVA pseudo-F from
+the distance sums, and independently enumerates all `2⁴ = 16` combinations of
+within-pair label swaps. EcoTally matches the resulting exact p-value and
+reports 16 evaluated labelings, four blocks, and four exchangeable blocks.
+
+An eight-pair regression test confirms that the `2⁸ = 256` allowed-labeling
+space switches to fixed-seed Monte Carlo mode when 99 permutations are
+requested and that repeated runs are identical. Further tests cover shared
+PERMANOVA/PERMDISP block metadata, non-exchangeable designs, missing block
+values, and the exported block-by-block group-count audit.
+
+The 0.29.0 numerical validation below remains applicable because the distance,
+PCoA, pseudo-F, and centroid-dispersion calculations are unchanged; 0.30.0
+changes only which labelings are allowed by the randomization design.
+
 ## EcoTally 0.29.0
 
 Validation date: 2026-08-17.
@@ -68,5 +91,6 @@ across all six unique labelings.
 
 These checks validate numerical implementation, not field design. PERMANOVA
 still requires exchangeable sampling units and can be affected by
-within-group dispersion. See [METHODOLOGY.md](METHODOLOGY.md) for formulas and
-boundaries.
+within-group dispersion. Restricted permutations do not fit a block effect and
+still require exchangeability within blocks. See
+[METHODOLOGY.md](METHODOLOGY.md) for formulas and boundaries.

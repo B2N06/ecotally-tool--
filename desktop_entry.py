@@ -45,13 +45,21 @@ def _self_test() -> int:
         "b3": {"x": 1, "y": 9},
     }
     groups = {site: site[0].upper() for site in communities}
+    pairs = {site: f"pair-{site[1]}" for site in communities}
     dispersion = bray_curtis_permdisp(
         communities,
         groups,
         group_by="habitat",
         permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
     )
-    if dispersion.site_count != 6 or dispersion.center != "centroid":
+    if (
+        dispersion.site_count != 6
+        or dispersion.center != "centroid"
+        or dispersion.permutation_design.scheme != "within_blocks"
+        or dispersion.permutations_evaluated != 8
+    ):
         raise RuntimeError("Packaged PERMDISP self-test returned unexpected results")
     options = analysis_options(
         sampling=False,

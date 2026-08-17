@@ -1,7 +1,7 @@
-site,habitat,treatment,year,latitude,longitude
-edge-1,edge,control,2026,40.102,116.305
-edge-2,edge,control,2026,40.103,116.304
-edge-3,edge,control,2026,40.104,116.303
-interior-1,interior,control,2026,40.108,116.299
-interior-2,interior,control,2026,40.109,116.298
-interior-3,interior,control,2026,40.110,116.297
+site,habitat,treatment,transect,year,latitude,longitude
+edge-1,edge,control,T1,2026,40.102,116.305
+edge-2,edge,control,T2,2026,40.103,116.304
+edge-3,edge,control,T3,2026,40.104,116.303
+interior-1,interior,control,T1,2026,40.108,116.299
+interior-2,interior,control,T2,2026,40.109,116.298
+interior-3,interior,control,T3,2026,40.110,116.297

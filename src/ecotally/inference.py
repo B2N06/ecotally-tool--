@@ -7,10 +7,61 @@ from collections import Counter
 from dataclasses import dataclass
 from math import factorial, isfinite, sqrt
 from statistics import median
-from typing import Iterator, Mapping, Sequence
+from typing import Callable, Iterator, Mapping, Sequence
 
 from .beta import compare_communities
 from .ordination import _distance_eigensystem
+
+
+class PermdispNotComputableError(ValueError):
+    """Raised when a valid design has no usable dispersion variation."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        permutation_design: PermutationDesign | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.permutation_design = permutation_design
+
+
+@dataclass(frozen=True)
+class PermutationDesign:
+    """Auditable label-permutation design shared by multivariate tests."""
+
+    scheme: str
+    block_field: str
+    block_count: int
+    exchangeable_block_count: int
+    unique_labelings: int
+    block_group_counts: tuple[tuple[str, tuple[tuple[str, int], ...]], ...]
+
+    def summary_dict(self) -> dict[str, object]:
+        return {
+            "permutation_scheme": self.scheme,
+            "permutation_block": self.block_field,
+            "permutation_block_count": self.block_count,
+            "exchangeable_block_count": self.exchangeable_block_count,
+            "unique_labelings": self.unique_labelings,
+        }
+
+    def block_rows(self, *, group_by: str) -> list[dict[str, object]]:
+        if self.scheme != "within_blocks":
+            return []
+        return [
+            {
+                "permutation_block": self.block_field,
+                "block": block,
+                "site_count": sum(count for _, count in group_counts),
+                "exchangeable": len(group_counts) > 1,
+                "group_by": group_by,
+                "group_counts": ";".join(
+                    f"{group}:{count}" for group, count in group_counts
+                ),
+            }
+            for block, group_counts in self.block_group_counts
+        ]
 
 
 def permutation_group_difference(
@@ -53,10 +104,9 @@ def permutation_group_difference(
         rng.shuffle(shuffled)
         permuted_first = shuffled[:first_size]
         permuted_second = shuffled[first_size:]
-        difference = (
-            sum(permuted_second) / len(permuted_second)
-            - sum(permuted_first) / len(permuted_first)
-        )
+        difference = sum(permuted_second) / len(permuted_second) - sum(
+            permuted_first
+        ) / len(permuted_first)
         if abs(difference) + 1e-12 >= abs(observed):
             exceedances += 1
     return {
@@ -93,6 +143,7 @@ class PermanovaResult:
     seed: int | None
     excluded_site_count: int
     group_sizes: tuple[tuple[str, int], ...]
+    permutation_design: PermutationDesign
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -116,6 +167,7 @@ class PermanovaResult:
             "group_sizes": ";".join(
                 f"{group}:{size}" for group, size in self.group_sizes
             ),
+            **self.permutation_design.summary_dict(),
         }
 
     def group_rows(self) -> list[dict[str, object]]:
@@ -127,6 +179,9 @@ class PermanovaResult:
             }
             for group, size in self.group_sizes
         ]
+
+    def permutation_block_rows(self) -> list[dict[str, object]]:
+        return self.permutation_design.block_rows(group_by=self.group_by)
 
 
 @dataclass(frozen=True)
@@ -154,6 +209,7 @@ class PermdispResult:
     negative_eigenvalue_ratio: float
     group_summaries: tuple[tuple[str, int, float, float, float], ...]
     site_distances: tuple[tuple[str, str, float], ...]
+    permutation_design: PermutationDesign
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -176,6 +232,7 @@ class PermdispResult:
             "seed": self.seed,
             "excluded_site_count": self.excluded_site_count,
             "negative_eigenvalue_ratio": self.negative_eigenvalue_ratio,
+            **self.permutation_design.summary_dict(),
         }
 
     def group_rows(self) -> list[dict[str, object]]:
@@ -208,6 +265,9 @@ class PermdispResult:
             for site, group, distance in self.site_distances
         ]
 
+    def permutation_block_rows(self) -> list[dict[str, object]]:
+        return self.permutation_design.block_rows(group_by=self.group_by)
+
 
 def _permanova_components(
     distances: Sequence[Sequence[float]],
@@ -215,11 +275,14 @@ def _permanova_components(
 ) -> tuple[float, float, float, float]:
     size = len(labels)
     groups = sorted(set(labels))
-    total = sum(
-        distances[first][second] ** 2
-        for first in range(size - 1)
-        for second in range(first + 1, size)
-    ) / size
+    total = (
+        sum(
+            distances[first][second] ** 2
+            for first in range(size - 1)
+            for second in range(first + 1, size)
+        )
+        / size
+    )
     within = 0.0
     for group in groups:
         indices = [index for index, label in enumerate(labels) if label == group]
@@ -235,9 +298,7 @@ def _permanova_components(
     if within <= tolerance:
         pseudo_f = float("inf") if between > tolerance else 0.0
     else:
-        pseudo_f = (between / (len(groups) - 1)) / (
-            within / (size - len(groups))
-        )
+        pseudo_f = (between / (len(groups) - 1)) / (within / (size - len(groups)))
     return total, within, between, pseudo_f
 
 
@@ -269,6 +330,174 @@ def _unique_labeling_count(labels: Sequence[str]) -> int:
     return result
 
 
+def _block_indices(blocks: Sequence[str]) -> tuple[tuple[str, tuple[int, ...]], ...]:
+    indices: dict[str, list[int]] = {}
+    for index, block in enumerate(blocks):
+        indices.setdefault(block, []).append(index)
+    return tuple((block, tuple(indices[block])) for block in sorted(indices))
+
+
+def _build_permutation_design(
+    labels: Sequence[str],
+    blocks: Sequence[str] | None,
+    *,
+    block_field: str | None,
+) -> PermutationDesign:
+    if blocks is None:
+        if block_field is not None:
+            raise ValueError(
+                "permutation block values are required when a block field is set"
+            )
+        counts = tuple(sorted(Counter(labels).items()))
+        unique_count = _unique_labeling_count(labels)
+        return PermutationDesign(
+            scheme="unrestricted",
+            block_field="",
+            block_count=1,
+            exchangeable_block_count=1 if unique_count > 1 else 0,
+            unique_labelings=unique_count,
+            block_group_counts=(("all_sites", counts),),
+        )
+
+    if not block_field:
+        raise ValueError(
+            "a non-empty permutation block field is required with block values"
+        )
+    block_values = [str(block) for block in blocks]
+    if len(block_values) != len(labels) or any(not block for block in block_values):
+        raise ValueError(
+            "permutation block values must be non-empty and match the labels"
+        )
+
+    summaries: list[tuple[str, tuple[tuple[str, int], ...]]] = []
+    unique_count = 1
+    exchangeable_count = 0
+    for block, indices in _block_indices(block_values):
+        block_labels = [labels[index] for index in indices]
+        group_counts = tuple(sorted(Counter(block_labels).items()))
+        summaries.append((block, group_counts))
+        block_unique_count = _unique_labeling_count(block_labels)
+        unique_count *= block_unique_count
+        if block_unique_count > 1:
+            exchangeable_count += 1
+    if unique_count < 2:
+        raise ValueError(
+            "restricted permutations require at least one block containing "
+            "more than one group"
+        )
+    return PermutationDesign(
+        scheme="within_blocks",
+        block_field=block_field,
+        block_count=len(summaries),
+        exchangeable_block_count=exchangeable_count,
+        unique_labelings=unique_count,
+        block_group_counts=tuple(summaries),
+    )
+
+
+def _permitted_labelings(
+    labels: Sequence[str],
+    blocks: Sequence[str] | None,
+) -> Iterator[tuple[str, ...]]:
+    if blocks is None:
+        yield from _unique_labelings(labels)
+        return
+
+    partitions = _block_indices(blocks)
+    result = list(labels)
+
+    def visit(partition: int) -> Iterator[tuple[str, ...]]:
+        if partition == len(partitions):
+            yield tuple(result)
+            return
+        _, indices = partitions[partition]
+        block_labels = [labels[index] for index in indices]
+        for labeling in _unique_labelings(block_labels):
+            for index, label in zip(indices, labeling):
+                result[index] = label
+            yield from visit(partition + 1)
+
+    yield from visit(0)
+
+
+def _shuffled_labeling(
+    labels: Sequence[str],
+    blocks: Sequence[str] | None,
+    rng: random.Random,
+) -> list[str]:
+    permuted = list(labels)
+    if blocks is None:
+        rng.shuffle(permuted)
+        return permuted
+    for _, indices in _block_indices(blocks):
+        block_labels = [labels[index] for index in indices]
+        rng.shuffle(block_labels)
+        for index, label in zip(indices, block_labels):
+            permuted[index] = label
+    return permuted
+
+
+def _permutation_p_value(
+    statistic: Callable[[Sequence[str]], float],
+    labels: Sequence[str],
+    blocks: Sequence[str] | None,
+    *,
+    observed: float,
+    permutations: int,
+    seed: int | None,
+    design: PermutationDesign,
+) -> tuple[float, int, str]:
+    if (
+        design.unique_labelings <= permutations + 1
+        and design.unique_labelings <= 100_000
+    ):
+        exceedances = sum(
+            statistic(labeling) + 1e-12 >= observed
+            for labeling in _permitted_labelings(labels, blocks)
+        )
+        return (
+            exceedances / design.unique_labelings,
+            design.unique_labelings,
+            "exact",
+        )
+
+    rng = random.Random(seed)
+    exceedances = sum(
+        statistic(_shuffled_labeling(labels, blocks, rng)) + 1e-12 >= observed
+        for _ in range(permutations)
+    )
+    return (exceedances + 1) / (permutations + 1), permutations, "monte_carlo"
+
+
+def _blocks_for_sites(
+    sites: Sequence[str],
+    blocks_by_site: Mapping[str, str] | None,
+    *,
+    block_field: str | None,
+) -> list[str] | None:
+    if blocks_by_site is None:
+        if block_field is not None:
+            raise ValueError(
+                "permutation block metadata are required when a block field is set"
+            )
+        return None
+    if not block_field:
+        raise ValueError(
+            "a non-empty permutation block field is required with block metadata"
+        )
+    missing = [
+        site
+        for site in sites
+        if site not in blocks_by_site or not str(blocks_by_site[site])
+    ]
+    if missing:
+        raise ValueError(
+            "missing permutation block value for included site(s): "
+            + ", ".join(missing)
+        )
+    return [str(blocks_by_site[site]) for site in sites]
+
+
 def _distances_to_centroids(
     eigenvalues: Sequence[float],
     eigenvectors: Sequence[Sequence[float]],
@@ -278,10 +507,7 @@ def _distances_to_centroids(
 
     axes = [index for index, value in enumerate(eigenvalues) if value > 0]
     scores = [
-        [
-            eigenvectors[site][axis] * sqrt(eigenvalues[axis])
-            for axis in axes
-        ]
+        [eigenvectors[site][axis] * sqrt(eigenvalues[axis]) for axis in axes]
         for site in range(len(labels))
     ]
     groups = sorted(set(labels))
@@ -319,17 +545,14 @@ def _dispersion_components(
     groups = sorted(set(labels))
     group_means = {
         group: sum(
-            distance
-            for distance, label in zip(distances, labels)
-            if label == group
+            distance for distance, label in zip(distances, labels) if label == group
         )
         / labels.count(group)
         for group in groups
     }
     grand_mean = sum(distances) / len(distances)
     between = sum(
-        labels.count(group) * (group_means[group] - grand_mean) ** 2
-        for group in groups
+        labels.count(group) * (group_means[group] - grand_mean) ** 2 for group in groups
     )
     within = sum(
         (distance - group_means[label]) ** 2
@@ -342,9 +565,7 @@ def _dispersion_components(
     if within <= tolerance:
         f_value = float("inf") if between > tolerance else 0.0
     else:
-        f_value = (between / (len(groups) - 1)) / (
-            within / (len(labels) - len(groups))
-        )
+        f_value = (between / (len(groups) - 1)) / (within / (len(labels) - len(groups)))
     return total, within, between, f_value, distances
 
 
@@ -359,6 +580,8 @@ def one_way_permdisp(
     seed: int | None = 0,
     center: str = "centroid",
     excluded_site_count: int = 0,
+    blocks: Sequence[str] | None = None,
+    permutation_block: str | None = None,
 ) -> PermdispResult:
     """Test homogeneity of group dispersions in principal-coordinate space."""
 
@@ -377,8 +600,10 @@ def one_way_permdisp(
     label_values = [str(label) for label in labels]
     if len(label_values) != len(matrix) or any(not label for label in label_values):
         raise ValueError("PERMDISP labels must be non-empty and match the matrix")
-    if len(names) != len(matrix) or len(set(names)) != len(names) or any(
-        not name for name in names
+    if (
+        len(names) != len(matrix)
+        or len(set(names)) != len(names)
+        or any(not name for name in names)
     ):
         raise ValueError("PERMDISP site names must be unique and match the matrix")
     counts = Counter(label_values)
@@ -388,60 +613,51 @@ def one_way_permdisp(
         raise ValueError("PERMDISP requires at least two sites per group")
     if len(label_values) <= len(counts):
         raise ValueError("PERMDISP has no residual degrees of freedom")
+    block_values = None if blocks is None else [str(block) for block in blocks]
+    permutation_design = _build_permutation_design(
+        label_values,
+        block_values,
+        block_field=permutation_block,
+    )
 
-    total, within, between, observed, site_values = (
-        _dispersion_components(eigenvalues, eigenvectors, label_values)
+    total, within, between, observed, site_values = _dispersion_components(
+        eigenvalues, eigenvectors, label_values
     )
     distance_scale = max((abs(value) for value in site_values), default=0.0)
     distance_spread = max(site_values) - min(site_values)
     if distance_spread <= max(distance_scale, 1e-300) * 1e-10:
-        raise ValueError(
-            "PERMDISP is undefined because all centroid distances are identical"
+        raise PermdispNotComputableError(
+            "PERMDISP is undefined because all centroid distances are identical",
+            permutation_design=permutation_design,
         )
     if not isfinite(observed):
-        raise ValueError(
-            "PERMDISP is undefined because within-group distance variation is zero"
+        raise PermdispNotComputableError(
+            "PERMDISP is undefined because within-group distance variation is zero",
+            permutation_design=permutation_design,
         )
 
-    unique_count = _unique_labeling_count(label_values)
-    if unique_count <= permutations + 1 and unique_count <= 100_000:
-        evaluated = unique_count
-        exceedances = sum(
-            _dispersion_components(eigenvalues, eigenvectors, labeling)[3]
-            + 1e-12
-            >= observed
-            for labeling in _unique_labelings(label_values)
-        )
-        p_value = exceedances / evaluated
-        mode = "exact"
-    else:
-        rng = random.Random(seed)
-        exceedances = 0
-        for _ in range(permutations):
-            permuted = label_values.copy()
-            rng.shuffle(permuted)
-            statistic = _dispersion_components(
-                eigenvalues,
-                eigenvectors,
-                permuted,
-            )[3]
-            if statistic + 1e-12 >= observed:
-                exceedances += 1
-        evaluated = permutations
-        p_value = (exceedances + 1) / (permutations + 1)
-        mode = "monte_carlo"
+    p_value, evaluated, mode = _permutation_p_value(
+        lambda labeling: _dispersion_components(
+            eigenvalues,
+            eigenvectors,
+            labeling,
+        )[3],
+        label_values,
+        block_values,
+        observed=observed,
+        permutations=permutations,
+        seed=seed,
+        design=permutation_design,
+    )
 
     group_summaries = []
     for group in sorted(counts):
         values = [
-            value
-            for value, label in zip(site_values, label_values)
-            if label == group
+            value for value, label in zip(site_values, label_values) if label == group
         ]
         mean_value = sum(values) / len(values)
         standard_deviation = sqrt(
-            sum((value - mean_value) ** 2 for value in values)
-            / (len(values) - 1)
+            sum((value - mean_value) ** 2 for value in values) / (len(values) - 1)
         )
         group_summaries.append(
             (
@@ -461,9 +677,7 @@ def one_way_permdisp(
         (-value for value in eigenvalues if value < 0),
         default=0.0,
     )
-    negative_ratio = (
-        largest_negative / largest_positive if largest_positive else 0.0
-    )
+    negative_ratio = largest_negative / largest_positive if largest_positive else 0.0
     return PermdispResult(
         group_by=group_by,
         metric=metric,
@@ -485,9 +699,8 @@ def one_way_permdisp(
         excluded_site_count=excluded_site_count,
         negative_eigenvalue_ratio=negative_ratio,
         group_summaries=tuple(group_summaries),
-        site_distances=tuple(
-            zip(names, label_values, site_values)
-        ),
+        site_distances=tuple(zip(names, label_values, site_values)),
+        permutation_design=permutation_design,
     )
 
 
@@ -498,6 +711,8 @@ def bray_curtis_permdisp(
     group_by: str,
     permutations: int = 999,
     seed: int | None = 0,
+    permutation_blocks_by_site: Mapping[str, str] | None = None,
+    permutation_block: str | None = None,
 ) -> PermdispResult:
     """Run centroid-based PERMDISP on Bray-Curtis dissimilarities."""
 
@@ -509,6 +724,11 @@ def bray_curtis_permdisp(
         and sum(float(value) for value in communities[site].values()) > 0
     ]
     labels = [group_by_site[site] for site in included]
+    blocks = _blocks_for_sites(
+        included,
+        permutation_blocks_by_site,
+        block_field=permutation_block,
+    )
     distances = [[0.0 for _ in included] for _ in included]
     for first in range(len(included) - 1):
         for second in range(first + 1, len(included)):
@@ -526,6 +746,8 @@ def bray_curtis_permdisp(
         permutations=permutations,
         seed=seed,
         excluded_site_count=len(communities) - len(included),
+        blocks=blocks,
+        permutation_block=permutation_block,
     )
 
 
@@ -536,6 +758,8 @@ def one_way_permanova(
     group_by: str,
     permutations: int = 999,
     seed: int | None = 0,
+    permutation_blocks_by_site: Mapping[str, str] | None = None,
+    permutation_block: str | None = None,
 ) -> PermanovaResult:
     """Test one categorical factor against Bray-Curtis dissimilarities."""
 
@@ -556,6 +780,16 @@ def one_way_permanova(
         raise ValueError("PERMANOVA requires at least two non-empty sites per group")
     if len(included) <= len(counts):
         raise ValueError("PERMANOVA has no residual degrees of freedom")
+    blocks = _blocks_for_sites(
+        included,
+        permutation_blocks_by_site,
+        block_field=permutation_block,
+    )
+    permutation_design = _build_permutation_design(
+        labels,
+        blocks,
+        block_field=permutation_block,
+    )
 
     distances = [[0.0 for _ in included] for _ in included]
     for first in range(len(included) - 1):
@@ -574,27 +808,15 @@ def one_way_permanova(
             "PERMANOVA is undefined because within-group variation is zero"
         )
 
-    unique_count = _unique_labeling_count(labels)
-    if unique_count <= permutations + 1 and unique_count <= 100_000:
-        evaluated = unique_count
-        exceedances = sum(
-            _permanova_components(distances, labeling)[3] + 1e-12 >= observed
-            for labeling in _unique_labelings(labels)
-        )
-        p_value = exceedances / evaluated
-        mode = "exact"
-    else:
-        rng = random.Random(seed)
-        exceedances = 0
-        for _ in range(permutations):
-            permuted = labels.copy()
-            rng.shuffle(permuted)
-            statistic = _permanova_components(distances, permuted)[3]
-            if statistic + 1e-12 >= observed:
-                exceedances += 1
-        evaluated = permutations
-        p_value = (exceedances + 1) / (permutations + 1)
-        mode = "monte_carlo"
+    p_value, evaluated, mode = _permutation_p_value(
+        lambda labeling: _permanova_components(distances, labeling)[3],
+        labels,
+        blocks,
+        observed=observed,
+        permutations=permutations,
+        seed=seed,
+        design=permutation_design,
+    )
 
     return PermanovaResult(
         group_by=group_by,
@@ -615,4 +837,5 @@ def one_way_permanova(
         seed=seed,
         excluded_site_count=len(communities) - len(included),
         group_sizes=tuple(sorted(counts.items())),
+        permutation_design=permutation_design,
     )

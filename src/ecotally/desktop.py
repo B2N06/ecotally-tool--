@@ -27,7 +27,7 @@ from tkinter import (
 
 from . import __version__
 from .cli import analyze, render, write_bundle
-from .io import _detect_delimiter, read_communities_csv
+from .io import _detect_delimiter, read_communities_csv, read_site_metadata_csv
 
 COLORS = {
     "background": "#EEF3EF",
@@ -56,7 +56,9 @@ forest-core,Pinus tabuliformis,3
 """
 
 
-def preview_tabular_file(path: str | Path, limit: int = 10) -> tuple[list[str], list[list[str]]]:
+def preview_tabular_file(
+    path: str | Path, limit: int = 10
+) -> tuple[list[str], list[list[str]]]:
     """Return headers and a small text preview without interpreting the schema."""
 
     source = Path(path)
@@ -76,10 +78,13 @@ def analysis_options(
     uncertainty: bool,
     hill_profile: bool,
     traits_path: str | Path | None,
+    metadata_path: str | Path | None = None,
+    group_by: str | None = None,
+    permutation_block: str | None = None,
 ) -> dict[str, object]:
     """Map student-facing choices to stable analysis parameters."""
 
-    return {
+    options: dict[str, object] = {
         "bootstrap": 200 if uncertainty else 0,
         "rarefaction": 12 if sampling else 0,
         "hill_orders": [0.0, 0.5, 1.0, 2.0, 3.0] if hill_profile else [],
@@ -87,6 +92,76 @@ def analysis_options(
         "standardize_trait_values": bool(traits_path),
         "pcoa_axes": 2,
     }
+    if metadata_path:
+        if not group_by:
+            raise ValueError("选择样地信息表后必须指定主要分组字段")
+        if permutation_block == group_by:
+            raise ValueError("主要分组字段和置换区组字段不能相同")
+        options.update(
+            {
+                "site_metadata_path": Path(metadata_path),
+                "group_by": group_by,
+                "permanova_permutations": 999,
+                "permanova_seed": 0,
+                "permdisp_permutations": 999,
+                "permutation_block": permutation_block or None,
+            }
+        )
+    return options
+
+
+def suggest_metadata_fields(fields: list[str]) -> tuple[str, str]:
+    """Suggest a grouping field and an optional exchangeability block."""
+
+    group_preferences = ("habitat", "treatment", "group", "condition")
+    block_preferences = ("transect", "pair", "block", "subject", "plot")
+    group = next((field for field in group_preferences if field in fields), "")
+    if not group and fields:
+        group = fields[0]
+    block = next(
+        (field for field in block_preferences if field in fields and field != group),
+        "",
+    )
+    return group, block
+
+
+def group_inference_summary_text(
+    report: dict[str, list[dict[str, object]]],
+) -> str:
+    """Explain PERMANOVA/PERMDISP without treating p-values as causal proof."""
+
+    permanova = (report.get("permanova") or [{}])[0]
+    if not permanova:
+        return ""
+    p_value = float(permanova["p_value"])
+    threshold_text = (
+        "达到常用的 0.05 显著性阈值"
+        if p_value < 0.05
+        else "未达到常用的 0.05 显著性阈值"
+    )
+    block_text = (
+        f"；标签只在 {permanova['permutation_block']} 的各区组内置换"
+        if permanova.get("permutation_scheme") == "within_blocks"
+        else "；标签在全部纳入样方间置换"
+    )
+    dispersion = (report.get("permdisp") or [{}])[0]
+    if dispersion.get("status") == "not_computable":
+        dispersion_text = "；PERMDISP 因数据离散信息不足而无法计算"
+    elif dispersion:
+        dispersion_p = float(dispersion["p_value"])
+        dispersion_text = (
+            "；PERMDISP 提示组内离散程度可能不相等，需谨慎解释"
+            if dispersion_p < 0.05
+            else "；PERMDISP 未提示明显的组内离散差异"
+        )
+    else:
+        dispersion_text = ""
+    return (
+        f"组间组成：PERMANOVA pseudo-F={float(permanova['pseudo_f']):.3g}，"
+        f"R²={float(permanova['r_squared']):.3g}，p={p_value:.3g}，"
+        f"{threshold_text}{block_text}{dispersion_text}。"
+        "这不是因果效应证明。"
+    )
 
 
 def plain_language_summary(report: dict[str, list[dict[str, object]]]) -> str:
@@ -109,13 +184,10 @@ def plain_language_summary(report: dict[str, list[dict[str, object]]]) -> str:
         richness_text = f"各样方物种丰富度相同（均为 {richest_value} 种）"
     elif len(richest_sites) > 1:
         richness_text = (
-            f"{'、'.join(richest_sites)} 的物种丰富度并列最高"
-            f"（{richest_value} 种）"
+            f"{'、'.join(richest_sites)} 的物种丰富度并列最高（{richest_value} 种）"
         )
     else:
-        richness_text = (
-            f"{richest_sites[0]} 的物种丰富度最高（{richest_value} 种）"
-        )
+        richness_text = f"{richest_sites[0]} 的物种丰富度最高（{richest_value} 种）"
 
     most_even_value = max(float(row["pielou_evenness"]) for row in sites)
     most_even_sites = [
@@ -135,10 +207,7 @@ def plain_language_summary(report: dict[str, list[dict[str, object]]]) -> str:
     else:
         evenness_text = f"{most_even_sites[0]} 的个体分布最均匀"
 
-    return (
-        f"{richness_text}；{evenness_text}。"
-        "这些结果描述当前样本，不等同于因果结论。"
-    )
+    return f"{richness_text}；{evenness_text}。这些结果描述当前样本，不等同于因果结论。"
 
 
 def metric_guide_text() -> str:
@@ -159,9 +228,7 @@ def ordination_summary_text(
     axes = report.get("ordination_axes", [])
     if not axes:
         return ""
-    explained = sum(
-        float(row.get("proportion_explained", 0.0)) for row in axes[:2]
-    )
+    explained = sum(float(row.get("proportion_explained", 0.0)) for row in axes[:2])
     diagnostics = (report.get("ordination_diagnostics") or [{}])[0]
     warning = (
         "；存在较大的负特征值，解释图形前请查看诊断"
@@ -187,6 +254,8 @@ class EcoTallyDesktop:
 
         self.source_path: Path | None = None
         self.traits_path: Path | None = None
+        self.metadata_path: Path | None = None
+        self.metadata_fields: tuple[str, ...] = ()
         self.report: dict[str, list[dict[str, object]]] | None = None
         self.step = 1
         self.analysis_running = False
@@ -198,6 +267,9 @@ class EcoTallyDesktop:
         self.status_text = StringVar(value="就绪")
         self.file_text = StringVar(value="尚未选择数据文件")
         self.data_summary_text = StringVar(value="")
+        self.metadata_text = StringVar(value="可选：尚未选择样地信息表")
+        self.group_field = StringVar(value="")
+        self.block_field = StringVar(value="")
 
         self._configure_styles()
         self._build_shell()
@@ -340,7 +412,11 @@ class EcoTallyDesktop:
                 text=f"{index}  {text}",
                 bg=COLORS["background"],
                 fg=color,
-                font=("Microsoft YaHei UI", 10, "bold" if index == active else "normal"),
+                font=(
+                    "Microsoft YaHei UI",
+                    10,
+                    "bold" if index == active else "normal",
+                ),
             ).pack(side=LEFT)
             if index < 3:
                 Canvas(
@@ -484,7 +560,9 @@ class EcoTallyDesktop:
         )
         table_frame.pack(fill=BOTH, expand=True)
         self.preview_table = ttk.Treeview(table_frame, show="headings")
-        scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.preview_table.yview)
+        scroll = ttk.Scrollbar(
+            table_frame, orient="vertical", command=self.preview_table.yview
+        )
         self.preview_table.configure(yscrollcommand=scroll.set)
         self.preview_table.pack(side=LEFT, fill=BOTH, expand=True)
         scroll.pack(side=RIGHT, fill=Y)
@@ -507,7 +585,9 @@ class EcoTallyDesktop:
             messagebox.showerror("无法读取文件", str(exc))
             return
         self.source_path = path
-        self.file_text.set(f"{path.name}  ·  {path.stat().st_size / 1024:.1f} KB  ·  已选择")
+        self.file_text.set(
+            f"{path.name}  ·  {path.stat().st_size / 1024:.1f} KB  ·  已选择"
+        )
         self.file_row.configure(
             bg=COLORS["surface_selected"],
             highlightbackground=COLORS["green"],
@@ -626,7 +706,13 @@ class EcoTallyDesktop:
 
         trait_row = Frame(content, bg=COLORS["surface_alt"])
         trait_row.pack(fill=X, pady=(10, 0))
-        self.trait_text = StringVar(value="可选：尚未选择物种性状表")
+        self.trait_text = StringVar(
+            value=(
+                f"性状表：{self.traits_path.name}"
+                if self.traits_path
+                else "可选：尚未选择物种性状表"
+            )
+        )
         Label(
             trait_row,
             textvariable=self.trait_text,
@@ -643,6 +729,59 @@ class EcoTallyDesktop:
             self.choose_traits,
             width=12,
         ).pack(side=RIGHT, padx=8, pady=7)
+
+        metadata_panel = Frame(content, bg=COLORS["surface_alt"])
+        metadata_panel.pack(fill=X, pady=(8, 0))
+        metadata_top = Frame(metadata_panel, bg=COLORS["surface_alt"])
+        metadata_top.pack(fill=X)
+        Label(
+            metadata_top,
+            textvariable=self.metadata_text,
+            bg=COLORS["surface_alt"],
+            fg=COLORS["muted"],
+            font=("Microsoft YaHei UI", 9),
+            anchor="w",
+            padx=14,
+            pady=8,
+        ).pack(side=LEFT, fill=X, expand=True)
+        self._button(
+            metadata_top,
+            "选择样地信息表",
+            self.choose_metadata,
+            width=14,
+        ).pack(side=RIGHT, padx=8, pady=5)
+        selectors = Frame(metadata_panel, bg=COLORS["surface_alt"])
+        selectors.pack(fill=X, padx=14, pady=(0, 9))
+        Label(
+            selectors,
+            text="主要分组",
+            bg=COLORS["surface_alt"],
+            fg=COLORS["text"],
+            font=("Microsoft YaHei UI", 9),
+        ).pack(side=LEFT)
+        self.group_combo = ttk.Combobox(
+            selectors,
+            textvariable=self.group_field,
+            values=self.metadata_fields,
+            state="readonly" if self.metadata_fields else "disabled",
+            width=15,
+        )
+        self.group_combo.pack(side=LEFT, padx=(7, 18))
+        Label(
+            selectors,
+            text="配对/区组（可选）",
+            bg=COLORS["surface_alt"],
+            fg=COLORS["text"],
+            font=("Microsoft YaHei UI", 9),
+        ).pack(side=LEFT)
+        self.block_combo = ttk.Combobox(
+            selectors,
+            textvariable=self.block_field,
+            values=("", *self.metadata_fields),
+            state="readonly" if self.metadata_fields else "disabled",
+            width=15,
+        )
+        self.block_combo.pack(side=LEFT, padx=(7, 0))
 
         footer = Frame(content, bg=COLORS["background"])
         footer.pack(side="bottom", fill=X)
@@ -662,6 +801,36 @@ class EcoTallyDesktop:
             self.trait_text.set(f"性状表：{self.traits_path.name}")
             self.include_functional.set(True)
 
+    def choose_metadata(self) -> None:
+        filename = filedialog.askopenfilename(
+            title="选择样地信息表",
+            filetypes=[("表格文件", "*.csv *.tsv *.txt"), ("所有文件", "*.*")],
+        )
+        if not filename:
+            return
+        try:
+            metadata = read_site_metadata_csv(Path(filename))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("样地信息表需要修改", str(exc))
+            return
+        fields = sorted({field for values in metadata.values() for field in values})
+        if not fields:
+            messagebox.showerror("样地信息表需要修改", "没有可用的分组字段")
+            return
+        self.metadata_path = Path(filename)
+        self.metadata_fields = tuple(fields)
+        group, block = suggest_metadata_fields(fields)
+        self.group_field.set(group)
+        self.block_field.set(block)
+        self.metadata_text.set(
+            f"样地信息表：{self.metadata_path.name} · {len(metadata)} 个样方"
+        )
+        self.group_combo.configure(values=self.metadata_fields, state="readonly")
+        self.block_combo.configure(
+            values=("", *self.metadata_fields),
+            state="readonly",
+        )
+
     def start_analysis(self) -> None:
         if self.analysis_running:
             return
@@ -670,6 +839,19 @@ class EcoTallyDesktop:
             return
         if self.include_functional.get() and not self.traits_path:
             messagebox.showinfo("需要性状表", "请先选择物种性状表，或取消性状分析。")
+            return
+        if self.metadata_path and not self.group_field.get():
+            messagebox.showinfo("需要主要分组", "请选择要比较的主要分组字段。")
+            return
+        if (
+            self.metadata_path
+            and self.block_field.get()
+            and self.block_field.get() == self.group_field.get()
+        ):
+            messagebox.showinfo(
+                "字段不能相同",
+                "主要分组字段和配对/区组字段必须不同。",
+            )
             return
         self.analysis_running = True
         self.status_text.set("正在分析…")
@@ -685,6 +867,9 @@ class EcoTallyDesktop:
             uncertainty=self.include_uncertainty.get(),
             hill_profile=self.include_hill.get(),
             traits_path=self.traits_path if self.include_functional.get() else None,
+            metadata_path=self.metadata_path,
+            group_by=self.group_field.get() or None,
+            permutation_block=self.block_field.get() or None,
         )
 
         def worker() -> None:
@@ -787,6 +972,20 @@ class EcoTallyDesktop:
                 padx=14,
                 pady=8,
             ).pack(fill=X, pady=(0, 12))
+        inference_text = group_inference_summary_text(report)
+        if inference_text:
+            Label(
+                content,
+                text=inference_text,
+                bg=COLORS["green_soft"],
+                fg=COLORS["green_dark"],
+                font=("Microsoft YaHei UI", 9),
+                justify=LEFT,
+                anchor="w",
+                wraplength=940,
+                padx=14,
+                pady=8,
+            ).pack(fill=X, pady=(0, 12))
 
         columns = (
             "site",
@@ -797,9 +996,9 @@ class EcoTallyDesktop:
         )
         self.result_footer = Frame(content, bg=COLORS["background"])
         self.result_footer.pack(side="bottom", fill=X, pady=(16, 0))
-        self._button(
-            self.result_footer, "返回调整", self.show_analysis, width=11
-        ).pack(side=LEFT)
+        self._button(self.result_footer, "返回调整", self.show_analysis, width=11).pack(
+            side=LEFT
+        )
         self._button(
             self.result_footer,
             "导出 JSON",
@@ -836,7 +1035,7 @@ class EcoTallyDesktop:
             highlightthickness=1,
         )
         table_frame.pack(fill=BOTH, expand=True)
-        table = ttk.Treeview(table_frame, columns=columns, show="headings", height=8)
+        table = ttk.Treeview(table_frame, columns=columns, show="headings", height=4)
         labels = {
             "site": "样方",
             "richness": "丰富度",
@@ -879,9 +1078,7 @@ class EcoTallyDesktop:
         )
         if not filename:
             return
-        Path(filename).write_text(
-            render(self.report, output_format), encoding="utf-8"
-        )
+        Path(filename).write_text(render(self.report, output_format), encoding="utf-8")
         self.status_text.set(f"已保存 {Path(filename).name}")
         messagebox.showinfo("导出完成", f"结果已保存到：\n{filename}")
 
@@ -907,7 +1104,8 @@ class EcoTallyDesktop:
             "1. 准备数据\n"
             "长表至少包含 site、species、abundance 三列；也支持每列一个物种的宽表。\n\n"
             "2. 选择问题\n"
-            "默认选项适合课程作业和初步探索。性状分析需要额外的物种性状表。\n\n"
+            "默认选项适合课程作业和初步探索。性状分析需要额外的物种性状表；"
+            "比较生境或处理组时可导入样地信息表，并选择主要分组及配对/区组字段。\n\n"
             "3. 阅读结果\n"
             "先看数据质量，再比较丰富度、Shannon 和均匀度。\n"
             f"{metric_guide_text()}\n"
@@ -935,7 +1133,7 @@ class EcoTallyDesktop:
             text=(
                 f"EcoTally {__version__}\n\n"
                 "它把物种丰度表转换成容易阅读的多样性报告，"
-                "支持 PCoA、PERMANOVA 和论文辅助导出；"
+                "支持 PCoA、PERMANOVA、PERMDISP、区组内置换和论文辅助导出；"
                 "计算过程可追溯，并记录输入文件哈希与分析参数。\n\n"
                 "开源许可证：MIT\n"
                 "项目主页：https://github.com/B2N06/ecotally-tool--"
@@ -951,9 +1149,14 @@ class EcoTallyDesktop:
     def reset(self) -> None:
         self.source_path = None
         self.traits_path = None
+        self.metadata_path = None
+        self.metadata_fields = ()
         self.report = None
         self.file_text.set("尚未选择数据文件")
         self.data_summary_text.set("")
+        self.metadata_text.set("可选：尚未选择样地信息表")
+        self.group_field.set("")
+        self.block_field.set("")
         self.status_text.set("就绪")
         self.show_import()
 

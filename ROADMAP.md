@@ -2,8 +2,8 @@
 
 EcoTally evolves through small, tested releases. The next milestones are:
 
-- richer temporal and repeated-measures summaries;
-- spatial-median PERMDISP and restricted permutations for blocked or repeated designs;
+- richer temporal and repeated-measures summaries beyond restricted label shuffling;
+- spatial-median PERMDISP and an explicitly named negative-axis correction;
 - adjusted pairwise multigroup tests and additional distance metrics;
 - coverage-based rarefaction/extrapolation for Hill diversity;
 - optional spatial-distance and distance-decay analysis;

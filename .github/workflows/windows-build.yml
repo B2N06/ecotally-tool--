@@ -83,6 +83,10 @@ jobs:
               @{Name="Product"; Expression={$_.VersionInfo.ProductName}}
           $signature | Select-Object Status, StatusMessage
 
+      - name: Package one-download Windows release
+        shell: pwsh
+        run: .\package_release.ps1
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v3
         with:
@@ -94,4 +98,6 @@ jobs:
           path: |
             dist/EcoTally.exe
             dist/EcoTally.exe.sha256
+            dist/EcoTally-Windows-x64-v*.zip
+            dist/EcoTally-Windows-x64-v*.zip.sha256
           if-no-files-found: error

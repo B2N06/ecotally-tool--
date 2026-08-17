@@ -109,6 +109,7 @@ python -m ecotally examples/observations.csv \
 python -m ecotally examples/observations.csv \
   --site-metadata examples/site-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --permutation-block transect \
   --format bundle -o paper-analysis
 ```
 
@@ -134,9 +135,11 @@ python -m ecotally examples/observations.csv \
 使用 `--lcbd-permutations 999` 可对 LCBD 运行可复现的物种列置换检验。
 
 PERMANOVA 既可能反映组中心差异，也可能受组内离散程度影响。若 PERMDISP
-显著，说明各组内部的离散程度不同，PERMANOVA 需要谨慎解释。当前版本只支持
-一个分组因子和不受限标签置换，不适用于区组、配对、重复测量、时间或空间约束
-设计。
+显著，说明各组内部的离散程度不同，PERMANOVA 需要谨慎解释。对配对样方、区组
+或同一采样单元的重复观测，可用 `--permutation-block 字段名` 把标签置换限制在
+同一区组内；结果包中的 `permutation_blocks.csv` 会逐区组记录样方数和组别构成。
+这个选项只约束随机化方式，并不会把区组作为模型解释项，因此必须确认处理标签在
+每个区组内确实可交换。当前模型仍只有一个主要分组因子。
 
 完整定义、公式和边界条件见 [METHODOLOGY.md](METHODOLOGY.md)。
 

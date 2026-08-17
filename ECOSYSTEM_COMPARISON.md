@@ -10,10 +10,21 @@ traceable.
 
 | Tool | Mature strengths relevant to EcoTally | Direction adopted or retained |
 | --- | --- | --- |
-| [vegan](https://github.com/vegandevs/vegan) | Broad R ordination and diversity methods, ecological null models, restricted permutations, and `betadisper` | Keep exported matrices interoperable with R; prioritize PERMDISP, then restricted permutations and environmental fitting |
+| [vegan](https://github.com/vegandevs/vegan) | Broad R ordination and diversity methods, ecological null models, restricted permutations, and `betadisper` | Keep exported matrices interoperable with R; retain auditable within-block permutations and prioritize environmental fitting |
 | [scikit-bio](https://github.com/scikit-bio/scikit-bio) | Reusable Python alpha/beta diversity APIs, PCoA, PERMANOVA, PERMDISP, ANOSIM, Mantel, and bioenv | Validate centroid PERMDISP against its documented example; keep method parameters explicit in machine-readable output |
 | [QIIME 2 diversity](https://library.qiime2.org/plugins/qiime2/q2-diversity/overview) | Metadata-driven pipelines, many ecological and phylogenetic distances, rarefaction, PCoA, Mantel, PERMANOVA, PERMDISP, and pairwise group tests | Retain metadata-first group analysis and self-describing artifacts; plan adjusted pairwise tests and more distances without copying a plugin-heavy workflow |
 | [iNEXT](https://github.com/JohnsonHsieh/iNEXT) | Sample-size- and coverage-based rarefaction/extrapolation for Hill numbers q = 0, 1, and 2 with bootstrap intervals | Preserve exact observed-sample rarefaction; add coverage-based standardization and clearly labeled extrapolation in a later validated release |
+
+## Improvement delivered in 0.30.0
+
+PERMANOVA and PERMDISP can now use the same metadata-defined, within-block
+permutation design for pairs, randomized blocks, or repeated sampling units.
+EcoTally enumerates the exact Cartesian product of unique within-block
+labelings when feasible and otherwise shuffles only inside each block with a
+fixed seed. The report records the block field, total and exchangeable block
+counts, total allowed labelings, and a block-by-block group-count audit. This
+closes the highest-priority reproducibility gap identified from vegan while
+keeping the implementation explicit and dependency-light.
 
 ## Improvement delivered in 0.29.0
 
@@ -41,13 +52,11 @@ explicit method label rather than silently changing old results.
 
 ## Prioritized gaps
 
-1. Restricted permutations for blocks, pairs, repeated measures, and temporal
-   or spatial constraints.
-2. Spatial-median PERMDISP and an explicitly named negative-axis correction.
-3. Pairwise multigroup comparisons with multiplicity-adjusted p-values.
-4. Mantel tests, environmental fitting, and constrained ordination support.
-5. Coverage-based rarefaction/extrapolation for Hill q = 0, 1, and 2.
-6. Additional ecological and phylogenetic distance measures.
+1. Spatial-median PERMDISP and an explicitly named negative-axis correction.
+2. Pairwise multigroup comparisons with multiplicity-adjusted p-values.
+3. Mantel tests, environmental fitting, and constrained ordination support.
+4. Coverage-based rarefaction/extrapolation for Hill q = 0, 1, and 2.
+5. Additional ecological and phylogenetic distance measures.
 
 Every addition should preserve reproducible seeds, exact enumeration where
 feasible, visible exclusions, numerical cross-checks, and stable export names.

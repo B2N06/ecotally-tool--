@@ -58,9 +58,7 @@ class IoAndCliTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(read_communities_csv(tsv), {"forest": {"oak": 3.0}})
-        self.assertEqual(
-            read_communities_csv(semicolon), {"marsh": {"reed": 4.0}}
-        )
+        self.assertEqual(read_communities_csv(semicolon), {"marsh": {"reed": 4.0}})
 
     def test_reader_reports_line_number(self):
         path = self.write_csv(
@@ -214,12 +212,8 @@ class IoAndCliTests(unittest.TestCase):
                     "seed": 0,
                 }
             ],
-            "permdisp_groups": [
-                {"group": "forest", "mean_distance_to_centroid": 0.2}
-            ],
-            "permdisp_sites": [
-                {"site": "forest", "distance_to_centroid": 0.2}
-            ],
+            "permdisp_groups": [{"group": "forest", "mean_distance_to_centroid": 0.2}],
+            "permdisp_sites": [{"site": "forest", "distance_to_centroid": 0.2}],
         }
         files = write_bundle(report, output)
         self.assertIn("manifest.json", files)
@@ -244,9 +238,7 @@ class IoAndCliTests(unittest.TestCase):
         self.assertNotIn("pairwise.csv", manifest["files"])
 
     def test_bundle_cli_requires_output_directory(self):
-        path = self.write_csv(
-            [{"site": "forest", "species": "oak", "abundance": 2}]
-        )
+        path = self.write_csv([{"site": "forest", "species": "oak", "abundance": 2}])
         errors = StringIO()
         with redirect_stderr(errors):
             code = main([str(path), "--format", "bundle"])
@@ -339,9 +331,7 @@ class IoAndCliTests(unittest.TestCase):
         )
         output = StringIO()
         with redirect_stdout(output):
-            code = main(
-                [str(path), "--format", "json", "--hill-orders", "0,0.5,1,2"]
-            )
+            code = main([str(path), "--format", "json", "--hill-orders", "0,0.5,1,2"])
         payload = json.loads(output.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual(len(payload["hill_profile"]), 4)
@@ -405,9 +395,7 @@ class IoAndCliTests(unittest.TestCase):
             {row["code"] for row in payload["metadata_issues"]},
             {"missing_site_metadata", "unused_site_metadata"},
         )
-        self.assertEqual(
-            len(payload["metadata"][0]["site_metadata_sha256"]), 64
-        )
+        self.assertEqual(len(payload["metadata"][0]["site_metadata_sha256"]), 64)
 
     def test_cli_group_summary(self):
         observations = self.write_csv(
@@ -448,9 +436,7 @@ class IoAndCliTests(unittest.TestCase):
         self.assertEqual(payload["metadata"][0]["group_by"], "treatment")
 
     def test_group_by_requires_metadata(self):
-        path = self.write_csv(
-            [{"site": "forest", "species": "oak", "abundance": 2}]
-        )
+        path = self.write_csv([{"site": "forest", "species": "oak", "abundance": 2}])
         errors = StringIO()
         with redirect_stderr(errors):
             code = main([str(path), "--group-by", "treatment"])
@@ -563,6 +549,71 @@ class IoAndCliTests(unittest.TestCase):
         self.assertIn("identical", dispersion["message"])
         self.assertEqual(payload["permdisp_groups"], [])
         self.assertEqual(payload["permdisp_sites"], [])
+
+    def test_cli_audits_paired_permutation_blocks(self):
+        observations = self.write_csv(
+            [
+                {"site": "a1", "species": "x", "abundance": 10},
+                {"site": "a1", "species": "y", "abundance": 0},
+                {"site": "a2", "species": "x", "abundance": 9},
+                {"site": "a2", "species": "y", "abundance": 1},
+                {"site": "a3", "species": "x", "abundance": 7},
+                {"site": "a3", "species": "y", "abundance": 3},
+                {"site": "b1", "species": "x", "abundance": 3},
+                {"site": "b1", "species": "y", "abundance": 7},
+                {"site": "b2", "species": "x", "abundance": 1},
+                {"site": "b2", "species": "y", "abundance": 9},
+                {"site": "b3", "species": "x", "abundance": 0},
+                {"site": "b3", "species": "y", "abundance": 10},
+            ]
+        )
+        metadata = self.write_csv(
+            [
+                {"site": "a1", "treatment": "A", "pair": "p1"},
+                {"site": "b1", "treatment": "B", "pair": "p1"},
+                {"site": "a2", "treatment": "A", "pair": "p2"},
+                {"site": "b2", "treatment": "B", "pair": "p2"},
+                {"site": "a3", "treatment": "A", "pair": "p3"},
+                {"site": "b3", "treatment": "B", "pair": "p3"},
+            ],
+            headers=("site", "treatment", "pair"),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main(
+                [
+                    str(observations),
+                    "--format",
+                    "json",
+                    "--site-metadata",
+                    str(metadata),
+                    "--group-by",
+                    "treatment",
+                    "--permanova-permutations",
+                    "99",
+                    "--permutation-block",
+                    "pair",
+                ]
+            )
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["metadata"][0]["permutation_block"], "pair")
+        self.assertEqual(
+            payload["permanova"][0]["permutation_scheme"],
+            "within_blocks",
+        )
+        self.assertEqual(payload["permanova"][0]["unique_labelings"], 8)
+        self.assertEqual(payload["permanova"][0]["permutations_evaluated"], 8)
+        self.assertEqual(len(payload["permutation_blocks"]), 3)
+        self.assertTrue(
+            all(
+                row["group_counts"] == "A:1;B:1"
+                for row in payload["permutation_blocks"]
+            )
+        )
+        methods = render_methods(payload)
+        self.assertIn("labels were permuted only within", methods)
+        self.assertIn("do not fit the block as an explanatory term", methods)
 
     def test_methods_text_carries_parameters_cautions_and_references(self):
         report = {

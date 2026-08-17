@@ -72,6 +72,7 @@ class ReleaseMetadataTests(unittest.TestCase):
             ".github/workflows/windows-build.yml",
             "packaging/00-开始使用.txt",
             "packaging/windows_version_info.txt",
+            "package_release.ps1",
         ):
             with self.subTest(name=name):
                 self.assertTrue((ROOT / name).is_file())
