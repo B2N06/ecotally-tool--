@@ -108,6 +108,7 @@ def analysis_options(
                     "permanova_seed": 0,
                     "permdisp_permutations": 999,
                     "pairwise_permanova": True,
+                    "pairwise_permdisp": True,
                 }
             )
         if environment_field:
@@ -219,6 +220,30 @@ def group_inference_summary_text(
             if failed:
                 pairwise_text += f"另有 {failed} 个组对因设计或数据不足无法计算。"
             summaries.append(pairwise_text)
+        pairwise_dispersion = report.get("pairwise_permdisp") or []
+        if pairwise_dispersion:
+            computable_dispersion = [
+                row for row in pairwise_dispersion if row.get("status") == "ok"
+            ]
+            significant_dispersion = [
+                str(row["comparison"])
+                for row in computable_dispersion
+                if bool(row.get("significant_adjusted"))
+            ]
+            failed_dispersion = len(pairwise_dispersion) - len(computable_dispersion)
+            if significant_dispersion:
+                dispersion_text = (
+                    "两两 PERMDISP 经 Holm 校正后提示这些组对离散度不等："
+                    + "、".join(significant_dispersion)
+                    + "；相应 PERMANOVA 需谨慎解释。"
+                )
+            else:
+                dispersion_text = (
+                    "两两 PERMDISP 经 Holm 校正后未提示具体组对离散度不等。"
+                )
+            if failed_dispersion:
+                dispersion_text += f"另有 {failed_dispersion} 个离散度组对无法计算。"
+            summaries.append(dispersion_text)
 
     mantel = (report.get("mantel") or [{}])[0]
     if mantel:
@@ -1219,7 +1244,7 @@ class EcoTallyDesktop:
             "默认选项适合课程作业和初步探索。性状分析需要额外的物种性状表；"
             "比较生境、处理组或环境梯度时可导入样地信息表，并选择主要分组、"
             "配对/区组及环境梯度字段；分组分析会自动生成 Holm 校正的两两 "
-            "PERMANOVA。\n\n"
+            "PERMANOVA 与两两 PERMDISP。\n\n"
             "3. 阅读结果\n"
             "先看数据质量，再比较丰富度、Shannon 和均匀度。\n"
             f"{metric_guide_text()}\n"
@@ -1247,8 +1272,8 @@ class EcoTallyDesktop:
             text=(
                 f"EcoTally {__version__}\n\n"
                 "它把物种丰度表转换成容易阅读的多样性报告，"
-                "支持 PCoA、PERMANOVA、Holm 校正两两比较、PERMDISP、Mantel "
-                "环境关联、区组内置换和论文辅助导出；"
+                "支持 PCoA、PERMANOVA、Holm 校正两两 PERMANOVA/PERMDISP、"
+                "Mantel 环境关联、区组内置换和论文辅助导出；"
                 "计算过程可追溯，并记录输入文件哈希与分析参数。\n\n"
                 "开源许可证：MIT\n"
                 "项目主页：https://github.com/B2N06/ecotally-tool--"

@@ -592,6 +592,7 @@ class IoAndCliTests(unittest.TestCase):
                     "--permanova-permutations",
                     "99",
                     "--pairwise-permanova",
+                    "--pairwise-permdisp",
                 ]
             )
         payload = json.loads(output.getvalue())
@@ -608,9 +609,30 @@ class IoAndCliTests(unittest.TestCase):
         self.assertTrue(
             all("p_value_adjusted" in row for row in payload["pairwise_permanova"])
         )
+        self.assertTrue(payload["metadata"][0]["pairwise_permdisp"])
+        self.assertEqual(
+            payload["metadata"][0]["pairwise_permdisp_p_adjust_method"],
+            "holm",
+        )
+        self.assertEqual(len(payload["pairwise_permdisp"]), 3)
+        self.assertTrue(
+            all(
+                row["adjustment_family_size"] == 3
+                for row in payload["pairwise_permdisp"]
+            )
+        )
+        self.assertTrue(
+            all(
+                row["status"] == "not_computable"
+                for row in payload["pairwise_permdisp"]
+            )
+        )
+        self.assertEqual(payload["pairwise_permdisp_groups"], [])
+        self.assertEqual(payload["pairwise_permdisp_sites"], [])
         methods = render_methods(payload)
         self.assertIn("Holm's step-down", methods)
         self.assertIn("pairwise_permanova.csv", methods)
+        self.assertIn("pairwise_permdisp.csv", methods)
 
     def test_cli_audits_paired_permutation_blocks(self):
         observations = self.write_csv(

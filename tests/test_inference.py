@@ -7,6 +7,7 @@ from ecotally.inference import (
     one_way_permanova,
     one_way_permdisp,
     pairwise_bray_curtis_permanova,
+    pairwise_bray_curtis_permdisp,
     permutation_group_difference,
 )
 
@@ -217,6 +218,94 @@ class InferenceTests(unittest.TestCase):
             holm_adjust([incomplete_rows[0]["p_value_raw"], 1.0, 1.0])[0],
         )
         self.assertIn("at least one block", incomplete_rows[1]["message"])
+
+    def test_pairwise_permdisp_matches_direct_subsets_and_audits_rows(self):
+        x_counts = {
+            "a1": 1,
+            "a2": 3,
+            "a3": 7,
+            "b1": 7,
+            "b2": 10,
+            "b3": 14,
+            "c1": 13,
+            "c2": 17,
+            "c3": 19,
+        }
+        communities = {
+            site: {"x": count, "y": 20 - count} for site, count in x_counts.items()
+        }
+        groups = {site: site[0].upper() for site in communities}
+        blocks = {site: f"p{site[1]}" for site in communities}
+        comparisons = pairwise_bray_curtis_permdisp(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+            permutation_blocks_by_site=blocks,
+            permutation_block="pair",
+        )
+        self.assertEqual(len(comparisons), 3)
+        raw_p_values = []
+        for comparison in comparisons:
+            pair = {comparison.group_a, comparison.group_b}
+            subset = {
+                site: community
+                for site, community in communities.items()
+                if groups[site] in pair
+            }
+            direct = bray_curtis_permdisp(
+                subset,
+                groups,
+                group_by="treatment",
+                permutations=99,
+                permutation_blocks_by_site=blocks,
+                permutation_block="pair",
+            )
+            row = comparison.to_dict()
+            self.assertEqual(row["status"], "ok")
+            self.assertAlmostEqual(row["f_value"], direct.f_value)
+            self.assertAlmostEqual(row["p_value_raw"], direct.p_value)
+            self.assertEqual(row["unique_labelings"], 8)
+            self.assertEqual(len(comparison.group_rows()), 2)
+            self.assertEqual(len(comparison.site_rows()), 6)
+            self.assertEqual(len(comparison.permutation_block_rows()), 3)
+            raw_p_values.append(direct.p_value)
+        self.assertEqual(
+            [comparison.to_dict()["p_value_adjusted"] for comparison in comparisons],
+            holm_adjust(raw_p_values),
+        )
+
+    def test_pairwise_permdisp_retains_noncomputable_hypotheses_in_family(self):
+        x_counts = {
+            "a1": 2,
+            "a2": 6,
+            "b1": 14,
+            "b2": 18,
+            "c1": 8,
+            "c2": 10,
+            "c3": 15,
+        }
+        communities = {
+            site: {"x": count, "y": 20 - count} for site, count in x_counts.items()
+        }
+        groups = {site: site[0].upper() for site in communities}
+        comparisons = pairwise_bray_curtis_permdisp(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+        )
+        rows = [comparison.to_dict() for comparison in comparisons]
+        self.assertEqual(
+            [row["status"] for row in rows],
+            ["not_computable", "ok", "ok"],
+        )
+        self.assertIn("identical", rows[0]["message"])
+        self.assertEqual(rows[0]["p_value_adjusted"], "")
+        self.assertTrue(all(row["adjustment_family_size"] == 3 for row in rows))
+        expected = holm_adjust([1.0, rows[1]["p_value_raw"], rows[2]["p_value_raw"]])
+        self.assertAlmostEqual(rows[1]["p_value_adjusted"], expected[1])
+        self.assertAlmostEqual(rows[2]["p_value_adjusted"], expected[2])
 
     def test_permanova_exact_permutations_stay_within_pairs(self):
         communities = {

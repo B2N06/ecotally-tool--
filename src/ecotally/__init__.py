@@ -1,6 +1,6 @@
 """Small, transparent tools for community ecology."""
 
-__version__ = "0.32.0"
+__version__ = "0.33.0"
 
 from .association import (
     MantelResult,
@@ -19,6 +19,7 @@ from .functional import (
 )
 from .inference import (
     PairwisePermanovaComparison,
+    PairwisePermdispComparison,
     PermanovaResult,
     PermdispNotComputableError,
     PermdispResult,
@@ -28,6 +29,7 @@ from .inference import (
     one_way_permanova,
     one_way_permdisp,
     pairwise_bray_curtis_permanova,
+    pairwise_bray_curtis_permdisp,
     permutation_group_difference,
 )
 from .ordination import PCoAResult, bray_curtis_pcoa, principal_coordinates
@@ -72,8 +74,10 @@ __all__ = [
     "one_way_permdisp",
     "bray_curtis_permdisp",
     "PairwisePermanovaComparison",
+    "PairwisePermdispComparison",
     "holm_adjust",
     "pairwise_bray_curtis_permanova",
+    "pairwise_bray_curtis_permdisp",
     "PermanovaResult",
     "one_way_permanova",
     "PCoAResult",

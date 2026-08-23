@@ -3,6 +3,36 @@
 EcoTally keeps the production runtime dependency-light, but release validation
 uses independent numerical implementations when available.
 
+## EcoTally 0.33.0
+
+Validation date: 2026-08-24.
+
+### Pairwise PERMDISP and Holm adjustment
+
+A permanent three-group, three-block regression test runs every unordered
+two-group dispersion comparison through the new wrapper and also runs the
+existing two-group `bray_curtis_permdisp` function directly on each subset.
+For all three pairs, F statistics and raw exact p-values agree. Each restricted
+pair contains six sites, three block-audit rows, and `2³ = 8` unique labelings;
+the group and site companion tables contain two and six rows respectively.
+An independent call to the generic Holm reference reproduces all three
+adjusted p-values.
+
+A second deliberately degenerate three-group dataset makes one requested
+dispersion comparison mathematically unavailable while the other two remain
+computable. All three hypotheses remain in the exported family. The unavailable
+pair has `status = not_computable`, a reason, and blank p-value cells; entering
+it as `p = 1` in adjustment bookkeeping exactly reproduces the adjusted values
+for the two computable pairs. End-to-end CLI tests also cover a dataset where
+all three pairwise dispersion tests are unavailable, confirming that explicit
+rows and the full family size survive JSON and Methods rendering.
+
+On the packaged three-habitat example, every pairwise PERMDISP test uses the
+same three complete transect blocks and exactly enumerates eight labelings.
+Each raw p-value is `0.25` and each Holm-adjusted p-value is `0.75`. These
+results are diagnostics of within-group spread and are not interpreted as
+tests of group-centroid separation.
+
 ## EcoTally 0.32.0
 
 Validation date: 2026-08-24.

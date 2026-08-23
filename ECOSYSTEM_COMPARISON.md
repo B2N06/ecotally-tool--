@@ -17,6 +17,18 @@ traceable.
 | [QIIME 2 diversity](https://library.qiime2.org/plugins/qiime2/q2-diversity/overview) | Metadata-driven pipelines, many ecological and phylogenetic distances, rarefaction, PCoA, Mantel, PERMANOVA, PERMDISP, and pairwise group tests | Retain metadata-first group analysis and self-describing artifacts; plan adjusted pairwise tests and more distances without copying a plugin-heavy workflow |
 | [iNEXT](https://github.com/JohnsonHsieh/iNEXT) | Sample-size- and coverage-based rarefaction/extrapolation for Hill numbers q = 0, 1, and 2 with bootstrap intervals | Preserve exact observed-sample rarefaction; add coverage-based standardization and clearly labeled extrapolation in a later validated release |
 
+## Improvement delivered in 0.33.0
+
+Every post-hoc pairwise PERMANOVA can now be accompanied by a pairwise
+centroid PERMDISP diagnostic. Following the transparent diagnostics exposed by
+vegan's `betadisper` and scikit-bio's `permdisp`, EcoTally rebuilds the
+Bray-Curtis subset, positive-axis PCoA space, centroids, and restricted
+permutation design for each pair. It adds group and site distance tables,
+pair-specific block audits, raw and Holm-adjusted p-values, and explicit
+`not_computable` reasons. Pairwise PERMDISP uses its own complete conservative
+Holm family, separate from pairwise PERMANOVA. This localizes dispersion
+warnings without treating unequal spread as evidence of different centroids.
+
 ## Improvement delivered in 0.32.0
 
 EcoTally now performs post-hoc Bray-Curtis PERMANOVA for every group pair when
@@ -80,7 +92,7 @@ explicit method label rather than silently changing old results.
 ## Prioritized gaps
 
 1. Spatial-median PERMDISP and an explicitly named negative-axis correction.
-2. Pairwise PERMDISP diagnostics and planned-contrast support.
+2. Planned-contrast support and richer repeated-measures models.
 3. Environmental vector fitting and constrained ordination support beyond
    simple Mantel association.
 4. Coverage-based rarefaction/extrapolation for Hill q = 0, 1, and 2.

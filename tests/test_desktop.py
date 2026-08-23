@@ -87,6 +87,7 @@ class DesktopLogicTests(unittest.TestCase):
         self.assertEqual(options["permanova_permutations"], 999)
         self.assertEqual(options["permdisp_permutations"], 999)
         self.assertTrue(options["pairwise_permanova"])
+        self.assertTrue(options["pairwise_permdisp"])
         self.assertEqual(options["permutation_block"], "transect")
         self.assertEqual(options["mantel_fields"], ["elevation_m"])
         self.assertEqual(options["mantel_method"], "spearman")
@@ -204,6 +205,13 @@ class DesktopLogicTests(unittest.TestCase):
                         "significant_adjusted": True,
                     }
                 ],
+                "pairwise_permdisp": [
+                    {
+                        "comparison": "control vs restored",
+                        "status": "ok",
+                        "significant_adjusted": True,
+                    }
+                ],
                 "mantel": [
                     {
                         "environment_field": "elevation_m",
@@ -221,6 +229,8 @@ class DesktopLogicTests(unittest.TestCase):
         self.assertIn("不是因果效应证明", summary)
         self.assertIn("Holm 校正后", summary)
         self.assertIn("control vs restored", summary)
+        self.assertIn("两两 PERMDISP", summary)
+        self.assertIn("离散度不等", summary)
         self.assertIn("Mantel r=0.7", summary)
         self.assertIn("不是响应斜率", summary)
 

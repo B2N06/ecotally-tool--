@@ -14,6 +14,7 @@ def _self_test() -> int:
     from ecotally.inference import (
         bray_curtis_permdisp,
         pairwise_bray_curtis_permanova,
+        pairwise_bray_curtis_permdisp,
     )
 
     if getattr(sys, "frozen", False):
@@ -100,6 +101,24 @@ def _self_test() -> int:
     ):
         raise RuntimeError(
             "Packaged pairwise PERMANOVA self-test returned unexpected results"
+        )
+    pairwise_dispersion = pairwise_bray_curtis_permdisp(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    pairwise_dispersion_row = pairwise_dispersion[0].to_dict()
+    if (
+        len(pairwise_dispersion) != 1
+        or pairwise_dispersion_row["status"] != "ok"
+        or pairwise_dispersion_row["adjustment_family_size"] != 1
+        or pairwise_dispersion_row["unique_labelings"] != 8
+    ):
+        raise RuntimeError(
+            "Packaged pairwise PERMDISP self-test returned unexpected results"
         )
     options = analysis_options(
         sampling=False,

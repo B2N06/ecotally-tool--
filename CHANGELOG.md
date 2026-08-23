@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.33.0 - 2026-08-24
+
+- Add optional post-hoc centroid PERMDISP for every unordered group pair so
+  each pairwise PERMANOVA has a matching dispersion diagnostic.
+- Apply Holm family-wise adjustment to pairwise dispersion p-values and keep
+  every requested pair in the family, including explicit non-computable rows.
+- Rebuild and export pair-specific restricted-permutation designs, group
+  distance summaries, site-to-centroid distances, and block audits.
+- Add publication-oriented Methods wording and cautions that significant
+  dispersion concerns spread rather than evidence for different centroids.
+- Expose the diagnostic through the Python API, CLI, desktop workflow,
+  Markdown report, reproducible bundle, and packaged executable self-test.
+- Cross-check every wrapper result against direct two-group PERMDISP calls and
+  cover Holm adjustment, unavailable comparisons, and end-to-end export.
+- Keep the Windows release packager compatible with Windows PowerShell 5 while
+  retaining an explicit staging-directory containment check for checksum paths.
+
 ## 0.32.0 - 2026-08-24
 
 - Add optional post-hoc Bray-Curtis PERMANOVA for every unordered group pair.

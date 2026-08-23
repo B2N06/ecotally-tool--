@@ -1,17 +1,18 @@
-# EcoTally 0.32.0
+# EcoTally 0.33.0
 
-EcoTally 0.32.0 adds publication-oriented post-hoc localization for multi-group
-community studies. After an omnibus one-way PERMANOVA, it can test every group
-pair with the same Bray-Curtis and exchangeability rules, then adjust the full
-requested hypothesis family with Holm's procedure; unavailable pairs are
-conservatively non-rejected. Pair-specific sample
-sizes, pseudo-F, R², raw and adjusted p-values, exact or Monte Carlo counts,
-block audits, and non-computable reasons remain available for review.
+EcoTally 0.33.0 adds a matching dispersion diagnostic for every post-hoc group
+comparison. Pairwise centroid PERMDISP rebuilds the Bray-Curtis subset and
+restricted permutation design for each pair, then adjusts its complete
+hypothesis family with Holm's procedure. Pair-specific F statistics, raw and
+adjusted p-values, group summaries, site-to-centroid distances, block audits,
+and non-computable reasons remain available for manuscript review. A
+significant result warns about unequal spread; it does not prove different
+group centroids.
 
 ## Windows download
 
 Download `EcoTally.exe` for the single-file desktop app, or
-`EcoTally-Windows-x64-v0.32.0.zip` for the app together with Chinese and
+`EcoTally-Windows-x64-v0.33.0.zip` for the app together with Chinese and
 English instructions, methods, validation notes, citation metadata, and
 example data. The files are not Authenticode-signed, so Windows SmartScreen may
 show “unknown publisher.” Verify the matching `.sha256` asset instead of
@@ -24,6 +25,7 @@ disabling Windows security.
 - Review student-friendly conclusions alongside the underlying metrics.
 - Review a plain-language PCoA summary on the results page.
 - Review Holm-adjusted pairwise group conclusions after the omnibus test.
+- Review Holm-adjusted pairwise dispersion cautions beside those conclusions.
 - Select an environmental-gradient field and review a cautious Mantel summary.
 - Export JSON reports or complete reproducible analysis bundles containing
   `methods.md`, exact analysis tables, and an ordination SVG.
@@ -41,8 +43,8 @@ disabling Windows security.
   small-sample or fixed-seed Monte Carlo label permutations, paired with
   centroid PERMDISP and detailed dispersion tables. Label permutations may be
   unrestricted or constrained within metadata-defined blocks. Optional
-  pairwise PERMANOVA applies Holm adjustment and exports a separate
-  exchangeability audit for every pair.
+  pairwise PERMANOVA and pairwise PERMDISP each use a separate complete Holm
+  family and export exchangeability audits for every pair.
 - Community-environment association: Pearson or Spearman Mantel tests with
   two-sided, greater, or less alternatives; exact or fixed-seed row/column
   permutations; value, exclusion, pair-distance, and block audits.
@@ -67,10 +69,10 @@ disabling Windows security.
 Project CI is configured for Python 3.10, 3.12, and 3.13. This local release
 was validated on Python 3.12 before packaging; no GitHub upload is required for
 the local verification described here.
-The permanent suite independently enumerates all six labelings for every
-two-versus-two group pair and reproduces the raw pairwise p-values. Holm's
-ordering and monotonicity, complete and incomplete restricted block designs,
-explicit untestable pairs, and CLI output are regression-tested. Earlier
+The permanent suite compares pairwise PERMDISP against direct two-group calls,
+independently checks its Holm adjustment, and covers complete block audits and
+explicit unavailable pairs. Existing pairwise PERMANOVA exact enumeration,
+Holm ordering, incomplete restricted designs, and CLI output remain tested. Earlier
 scikit-bio Mantel (`r = 0.755928946`) and PERMDISP (`F = 3.670816`) examples,
 NumPy PCoA/PERMANOVA/PERMDISP cross-checks, and restricted-label references
 remain part of the suite and are documented in `VALIDATION.md`.
@@ -87,5 +89,6 @@ slope, causal effect, or correction for spatial/temporal autocorrelation;
 multiple requested fields are not multiplicity-adjusted. Partial Mantel is not
 implemented. Pairwise PERMANOVA remains sensitive to dispersion and should
 follow a pre-specified omnibus question; use its Holm-adjusted p-value rather
-than selecting raw p-values. See [METHODOLOGY.md](METHODOLOGY.md) before
+than selecting raw p-values. Pairwise PERMDISP diagnoses spread and cannot
+establish centroid separation. See [METHODOLOGY.md](METHODOLOGY.md) before
 interpreting results.

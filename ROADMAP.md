@@ -4,7 +4,7 @@ EcoTally evolves through small, tested releases. The next milestones are:
 
 - richer temporal and repeated-measures summaries beyond restricted label shuffling;
 - spatial-median PERMDISP and an explicitly named negative-axis correction;
-- pairwise dispersion diagnostics and additional distance metrics;
+- planned contrasts and additional distance metrics beyond Bray-Curtis;
 - coverage-based rarefaction/extrapolation for Hill diversity;
 - environmental vector fitting, constrained ordination, and spatial distance-decay analysis beyond simple Mantel association;
 - confidence intervals for group effects;

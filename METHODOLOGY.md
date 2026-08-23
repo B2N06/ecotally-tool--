@@ -171,6 +171,23 @@ PERMANOVA and PERMDISP share one permutation design and therefore report the
 same scheme, block field, number of blocks, exchangeable-block count, total
 allowed labelings, and block-by-block group counts.
 
+When pairwise PERMDISP is requested, EcoTally subsets the same unordered group
+pairs used by pairwise PERMANOVA and reruns centroid PERMDISP independently in
+each subset. Distances, centroids, positive PCoA coordinates, and any
+within-block permutation space are therefore rebuilt for that pair rather than
+copied from the omnibus result. Each computable pair exports its group distance
+summary, every site-to-centroid distance, F statistic, raw p-value, and
+pair-specific permutation audit.
+
+Pairwise dispersion p-values form their own Holm family, separate from the
+pairwise PERMANOVA family. Every requested pair is included in the family;
+non-computable dispersion hypotheses enter adjustment bookkeeping as `p = 1`
+and remain non-rejected, while their exported raw and adjusted p-value cells
+stay blank with an explicit reason. The adjusted value is used for
+`significant_adjusted`. A significant pairwise PERMDISP result concerns
+unequal spread only. It is a caution for the corresponding location test, not
+evidence that the two group centroids differ.
+
 ## Community-environment Mantel association
 
 For each requested numeric site-metadata field, EcoTally includes non-empty

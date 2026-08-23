@@ -50,8 +50,13 @@ try {
     }
     Copy-Item -LiteralPath "examples" -Destination $Stage -Recurse
 
+    $StagePrefix = [IO.Path]::GetFullPath($Stage).TrimEnd('\') + '\'
     $Checksums = foreach ($File in Get-ChildItem -LiteralPath $Stage -File -Recurse) {
-        $Relative = [IO.Path]::GetRelativePath($Stage, $File.FullName).Replace('\', '/')
+        $FullName = [IO.Path]::GetFullPath($File.FullName)
+        if (-not $FullName.StartsWith($StagePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Release file is outside the staging directory: $FullName"
+        }
+        $Relative = $FullName.Substring($StagePrefix.Length).Replace('\', '/')
         $Hash = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         "$Hash  $Relative"
     }

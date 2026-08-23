@@ -24,7 +24,7 @@
 
 EcoTally 是一个轻量、透明、可复现的开源群落生态学工具。它读取物种丰度
 数据，生成 α、β、γ 多样性、采样完整度、稀释曲线、功能多样性、PCoA、
-PERMANOVA、Holm 校正的两两 PERMANOVA、PERMDISP 和数据质量报告。核心功能只依赖
+PERMANOVA、Holm 校正的两两 PERMANOVA/两两 PERMDISP 和数据质量报告。核心功能只依赖
 Python 标准库，便于审计计算过程和长期保存工作流。
 
 ## Windows 桌面版
@@ -109,7 +109,7 @@ python -m ecotally examples/observations.csv \
 python -m ecotally examples/three-habitats.csv \
   --site-metadata examples/three-habitats-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
-  --pairwise-permanova \
+  --pairwise-permanova --pairwise-permdisp \
   --permutation-block transect \
   --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
@@ -133,6 +133,8 @@ python -m ecotally examples/three-habitats.csv \
   每组至少需要两个非空样方。
 - `--pairwise-permanova` 会对所有组对运行同样的检验，并把同一检验族中的原始
   p 值用 Holm 方法校正；论文判断应优先使用校正后的 p 值。
+- `--pairwise-permdisp` 会为每个两两 PERMANOVA 组对配套检查离散度，并同样输出
+  Holm 校正 p 值；显著表示组内离散程度不同，不表示组中心不同。
 - 运行 PERMANOVA 时会自动配套运行 centroid PERMDISP，报告各组和各样方到
   组中心的距离，用来判断组内离散程度是否不同。
 
@@ -152,6 +154,12 @@ PERMANOVA 既可能反映组中心差异，也可能受组内离散程度影响�
 `not_computable` 行及原因，而不是静默删除。Holm 检验族仍包含所有事先请求的
 组对，不可计算组对按“不拒绝”计入多重性，但导出的 p 值保持空白。两两检验应
 服务于事先提出的总体 PERMANOVA 问题，不应只挑选看起来显著的组对。
+
+同时启用 `--pairwise-permdisp` 后，`pairwise_permdisp.csv` 会逐组对报告离散度
+F、原始和 Holm 校正 p 值；配套的 groups、sites 和 blocks 表会保留组距离摘要、
+每个样方到组中心的距离和区组审计。不可计算组对也保留在完整 Holm 检验族中，
+按“不拒绝”参与校正但导出 p 值留空。若某个组对的两两 PERMDISP 经校正后显著，
+应谨慎解释同一组对的 PERMANOVA，因为差异可能同时包含组内离散程度不等。
 
 示例还会检验“海拔差越大的样方，Bray–Curtis 群落差异是否也越大”。Mantel
 检验使用完整样方的行列置换，而不会把每个成对距离误当成独立样本；可选择

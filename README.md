@@ -54,7 +54,8 @@ paired plots, blocks, or repeated sampling units, both tests can restrict label
 permutations within a site-metadata field and export a block-by-block audit.
 For multi-group studies, optional post-hoc pairwise PERMANOVA retests every
 group pair under the same exchangeability rule and controls family-wise error
-with Holm-adjusted p-values; untestable pairs remain visible with a reason.
+with Holm-adjusted p-values; matching pairwise PERMDISP diagnostics localize
+unequal spread, and untestable pairs remain visible with a reason.
 Mantel tests relate Bray-Curtis community dissimilarity to absolute differences
 in numeric environmental metadata using Pearson or Spearman correlation,
 whole-site row/column permutations, explicit exclusions, and the same optional
@@ -236,7 +237,7 @@ Test whether replicated habitats differ in their full community composition:
 python -m ecotally examples/three-habitats.csv \
   --site-metadata examples/three-habitats-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
-  --pairwise-permanova \
+  --pairwise-permanova --pairwise-permdisp \
   --permutation-block transect \
   --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
@@ -266,6 +267,15 @@ variation, or a valid within-block label exchange is retained as
 `not_computable`; it is not silently removed from the Holm family.
 Pairwise tests should follow a pre-specified omnibus question rather than be
 selected after inspecting the results.
+
+With `--pairwise-permdisp`, `pairwise_permdisp.csv` gives each PERMANOVA pair a
+matching centroid-dispersion diagnostic, with raw and Holm-adjusted p-values.
+Its companion group, site, and block tables expose the underlying distances
+and exchangeability design. The adjustment family again contains every
+requested pair; a non-computable pair stays visible and is conservatively
+non-rejected. A Holm-significant PERMDISP pair indicates unequal within-group
+spread, not different group centroids, so interpret the corresponding
+pairwise PERMANOVA cautiously.
 
 The same example also tests whether sites with larger elevation differences
 have larger Bray-Curtis dissimilarities. `mantel.csv` reports Mantel r, the
