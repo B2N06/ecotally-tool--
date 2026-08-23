@@ -110,6 +110,37 @@ explanatory term, estimate a block effect, or remove temporal/spatial
 autocorrelation. They are appropriate only when labels are exchangeable within
 the stated blocks under the sampling design.
 
+## Pairwise post-hoc PERMANOVA and multiplicity control
+
+When pairwise PERMANOVA is requested, EcoTally forms every unordered pair of
+observed groups. Each pair is analyzed on its own site subset with the same
+Bray–Curtis pseudo-F definition, requested permutation count, seed, and block
+field as the omnibus test. Replication and residual degrees of freedom are
+rechecked for the pair. In a restricted design, each pair also receives a new
+within-block permutation design after subsetting; a pair with no block that
+permits its two labels to exchange is not testable.
+
+Let the `m` requested pairwise hypotheses have p-values sorted as
+`p(1) ≤ ... ≤ p(m)`. Holm's step-down family-wise adjustment is:
+
+`p_adjusted(i) = min[1, max_{j≤i} {(m-j+1) p(j)}]`.
+
+Adjusted values are then returned to their original group pairs. This controls
+the family-wise error rate without requiring independent tests. EcoTally
+reports raw and adjusted p-values but uses the adjusted value for the exported
+`significant_adjusted` indicator. The default alpha is 0.05.
+
+Pairs that cannot be calculated remain in `pairwise_permanova.csv` with
+`status = not_computable` and an explicit reason. The Holm family always
+contains every requested pair. A non-computable pair is conservatively entered
+as `p = 1` for adjustment bookkeeping (it cannot be rejected), while its
+exported raw and adjusted p-value cells remain blank. The full planned family
+size is exported on every row. `pairwise_permutation_blocks.csv` records the
+block composition and exchangeability of every computable pair. Pairwise tests
+are post-hoc localization of a pre-specified group question, not a license to
+select only favorable contrasts. They inherit the same dispersion, causality,
+and exchangeability limitations as the omnibus PERMANOVA.
+
 ## Homogeneity of multivariate dispersion (PERMDISP)
 
 Centroid-based PERMDISP is calculated from the same Bray-Curtis matrix and
@@ -204,4 +235,5 @@ Method references:
 - Legendre, P. & Anderson, M. J. (1999). *Ecological Monographs*, 69, 1–24.
   https://doi.org/10.1890/0012-9615%281999%29069%5B0001%3ADBRATM%5D2.0.CO%3B2
 - Mantel, N. (1967). *Cancer Research*, 27, 209–220.
+- Holm, S. (1979). *Scandinavian Journal of Statistics*, 6, 65–70.
 - Borcard, D. & Legendre, P. (2012). *Ecology*, 93, 1473–1481.

@@ -17,6 +17,19 @@ traceable.
 | [QIIME 2 diversity](https://library.qiime2.org/plugins/qiime2/q2-diversity/overview) | Metadata-driven pipelines, many ecological and phylogenetic distances, rarefaction, PCoA, Mantel, PERMANOVA, PERMDISP, and pairwise group tests | Retain metadata-first group analysis and self-describing artifacts; plan adjusted pairwise tests and more distances without copying a plugin-heavy workflow |
 | [iNEXT](https://github.com/JohnsonHsieh/iNEXT) | Sample-size- and coverage-based rarefaction/extrapolation for Hill numbers q = 0, 1, and 2 with bootstrap intervals | Preserve exact observed-sample rarefaction; add coverage-based standardization and clearly labeled extrapolation in a later validated release |
 
+## Improvement delivered in 0.32.0
+
+EcoTally now performs post-hoc Bray-Curtis PERMANOVA for every group pair when
+requested. It follows the metadata-driven pairwise workflow exposed by QIIME 2
+while adding details needed for audit and manuscript supplements: raw and
+Holm-adjusted p-values, pair-specific sample sizes and effect summaries,
+pair-specific exact or Monte Carlo counts, within-block audits, and explicit
+`not_computable` rows. Every requested pair remains in the conservative Holm
+family, with unavailable hypotheses treated as non-rejected. The desktop
+workflow enables this automatically for group analysis;
+the CLI keeps it explicit with `--pairwise-permanova` because the number of
+comparisons grows quadratically with group count.
+
 ## Improvement delivered in 0.31.0
 
 EcoTally now tests whether Bray-Curtis community dissimilarity is associated
@@ -67,7 +80,7 @@ explicit method label rather than silently changing old results.
 ## Prioritized gaps
 
 1. Spatial-median PERMDISP and an explicitly named negative-axis correction.
-2. Pairwise multigroup comparisons with multiplicity-adjusted p-values.
+2. Pairwise PERMDISP diagnostics and planned-contrast support.
 3. Environmental vector fitting and constrained ordination support beyond
    simple Mantel association.
 4. Coverage-based rarefaction/extrapolation for Hill q = 0, 1, and 2.

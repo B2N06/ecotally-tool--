@@ -107,6 +107,7 @@ def analysis_options(
                     "permanova_permutations": 999,
                     "permanova_seed": 0,
                     "permdisp_permutations": 999,
+                    "pairwise_permanova": True,
                 }
             )
         if environment_field:
@@ -200,6 +201,24 @@ def group_inference_summary_text(
             f"{threshold_text}{block_text}{dispersion_text}。"
             "这不是因果效应证明。"
         )
+        pairwise = report.get("pairwise_permanova") or []
+        if pairwise:
+            computable = [row for row in pairwise if row.get("status") == "ok"]
+            significant = [
+                str(row["comparison"])
+                for row in computable
+                if bool(row.get("significant_adjusted"))
+            ]
+            failed = len(pairwise) - len(computable)
+            if significant:
+                pairwise_text = (
+                    "Holm 校正后达到 0.05 阈值的组对为 " + "、".join(significant) + "。"
+                )
+            else:
+                pairwise_text = "Holm 校正后没有组对达到 0.05 阈值。"
+            if failed:
+                pairwise_text += f"另有 {failed} 个组对因设计或数据不足无法计算。"
+            summaries.append(pairwise_text)
 
     mantel = (report.get("mantel") or [{}])[0]
     if mantel:
@@ -1199,7 +1218,8 @@ class EcoTallyDesktop:
             "2. 选择问题\n"
             "默认选项适合课程作业和初步探索。性状分析需要额外的物种性状表；"
             "比较生境、处理组或环境梯度时可导入样地信息表，并选择主要分组、"
-            "配对/区组及环境梯度字段。\n\n"
+            "配对/区组及环境梯度字段；分组分析会自动生成 Holm 校正的两两 "
+            "PERMANOVA。\n\n"
             "3. 阅读结果\n"
             "先看数据质量，再比较丰富度、Shannon 和均匀度。\n"
             f"{metric_guide_text()}\n"
@@ -1227,8 +1247,8 @@ class EcoTallyDesktop:
             text=(
                 f"EcoTally {__version__}\n\n"
                 "它把物种丰度表转换成容易阅读的多样性报告，"
-                "支持 PCoA、PERMANOVA、PERMDISP、Mantel 环境关联、区组内置换"
-                "和论文辅助导出；"
+                "支持 PCoA、PERMANOVA、Holm 校正两两比较、PERMDISP、Mantel "
+                "环境关联、区组内置换和论文辅助导出；"
                 "计算过程可追溯，并记录输入文件哈希与分析参数。\n\n"
                 "开源许可证：MIT\n"
                 "项目主页：https://github.com/B2N06/ecotally-tool--"

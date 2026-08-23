@@ -21,6 +21,7 @@ from .inference import (
     PermdispNotComputableError,
     bray_curtis_permdisp,
     one_way_permanova,
+    pairwise_bray_curtis_permanova,
     permutation_group_difference,
 )
 from .io import read_communities_csv, read_site_metadata_csv, read_traits_csv
@@ -151,6 +152,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--pairwise-permanova",
+        action="store_true",
+        help=(
+            "run post-hoc PERMANOVA for every group pair and apply Holm "
+            "family-wise p-value adjustment"
+        ),
+    )
+    parser.add_argument(
         "--permutation-block",
         metavar="FIELD",
         help=(
@@ -225,6 +234,7 @@ def analyze(
     permanova_permutations: int = 0,
     permanova_seed: int | None = 0,
     permdisp_permutations: int = 0,
+    pairwise_permanova: bool = False,
     permutation_block: str | None = None,
     mantel_fields: list[str] | None = None,
     mantel_method: str = "pearson",
@@ -249,6 +259,10 @@ def analyze(
         raise ValueError("--permanova-permutations requires --group-by")
     if permdisp_permutations and not group_by:
         raise ValueError("--permdisp-permutations requires --group-by")
+    if pairwise_permanova and not group_by:
+        raise ValueError("--pairwise-permanova requires --group-by")
+    if pairwise_permanova and not permanova_permutations:
+        raise ValueError("--pairwise-permanova requires --permanova-permutations")
     requested_mantel_fields = list(
         dict.fromkeys(field.strip() for field in (mantel_fields or []) if field.strip())
     )
@@ -376,6 +390,8 @@ def analyze(
         "permdisp_coordinate_space": (
             "positive_pcoa_axes" if effective_permdisp_permutations else ""
         ),
+        "pairwise_permanova": pairwise_permanova,
+        "pairwise_p_adjust_method": "holm" if pairwise_permanova else "",
         "permutation_block": permutation_block or "",
         "mantel_fields": ",".join(requested_mantel_fields),
         "mantel_method": mantel_method if requested_mantel_fields else "",
@@ -518,6 +534,24 @@ def analyze(
             permdisp_sites = dispersion.site_rows()
             if not permutation_blocks:
                 permutation_blocks = dispersion.permutation_block_rows()
+    pairwise_permanova_rows: list[dict[str, object]] = []
+    pairwise_permutation_blocks: list[dict[str, object]] = []
+    if pairwise_permanova and group_by:
+        comparisons = pairwise_bray_curtis_permanova(
+            communities,
+            groups_by_site,
+            group_by=group_by,
+            permutations=permanova_permutations,
+            seed=permanova_seed,
+            permutation_blocks_by_site=blocks_by_site,
+            permutation_block=permutation_block,
+        )
+        pairwise_permanova_rows = [comparison.to_dict() for comparison in comparisons]
+        pairwise_permutation_blocks = [
+            row
+            for comparison in comparisons
+            for row in comparison.permutation_block_rows()
+        ]
     mantel: list[dict[str, object]] = []
     mantel_sites: list[dict[str, object]] = []
     mantel_distances: list[dict[str, object]] = []
@@ -570,6 +604,8 @@ def analyze(
         "permdisp": permdisp,
         "permdisp_groups": permdisp_groups,
         "permdisp_sites": permdisp_sites,
+        "pairwise_permanova": pairwise_permanova_rows,
+        "pairwise_permutation_blocks": pairwise_permutation_blocks,
         "mantel": mantel,
         "mantel_sites": mantel_sites,
         "mantel_distances": mantel_distances,
@@ -749,6 +785,10 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("permanova_groups", []))
         + "\n## Permutation blocks\n\n"
         + _markdown_table(report.get("permutation_blocks", []))
+        + "\n## Pairwise post-hoc PERMANOVA with Holm adjustment\n\n"
+        + _markdown_table(report.get("pairwise_permanova", []))
+        + "\n## Pairwise PERMANOVA permutation blocks\n\n"
+        + _markdown_table(report.get("pairwise_permutation_blocks", []))
         + "\n## Homogeneity of multivariate dispersion (PERMDISP)\n\n"
         + _markdown_table(report.get("permdisp", []))
         + "\n## PERMDISP group summaries\n\n"
@@ -775,6 +815,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     pcoa_axes = int(metadata.get("pcoa_axes", 0) or 0)
     permanova = (report.get("permanova") or [{}])[0]
     permdisp = (report.get("permdisp") or [{}])[0]
+    pairwise_results = report.get("pairwise_permanova") or []
     mantel_results = report.get("mantel") or []
     permutation_result = permanova or permdisp
     if permutation_result.get("permutation_scheme") == "within_blocks":
@@ -820,6 +861,41 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             f"{permanova['permutations_evaluated']} labelings/permutations, "
             f"seed {permanova['seed']})."
         )
+    if pairwise_results:
+        computable = [row for row in pairwise_results if row.get("status") == "ok"]
+        significant = [
+            row for row in computable if bool(row.get("significant_adjusted"))
+        ]
+        not_computable = [row for row in pairwise_results if row.get("status") != "ok"]
+        family_size = int(
+            pairwise_results[0].get("adjustment_family_size", len(pairwise_results))
+        )
+        lines.append(
+            "Post-hoc pairwise PERMANOVA comparisons were calculated for all "
+            f"group pairs. The Holm family contained {family_size} requested "
+            f"hypotheses, of which {len(computable)} were computable; unavailable "
+            "pairs were conservatively treated as non-rejected. Holm's step-down "
+            "family-wise procedure used alpha = 0.05. Pair-specific sample "
+            "sizes, pseudo-F, R², raw and adjusted p-values, permutation counts, "
+            "and exchangeability audits are reported in "
+            "`pairwise_permanova.csv`."
+        )
+        if significant:
+            lines.append(
+                "Pairs meeting the Holm-adjusted 0.05 threshold were "
+                + "; ".join(
+                    f"{row['group_a']} vs {row['group_b']} "
+                    f"(adjusted p = {float(row['p_value_adjusted']):.4g})"
+                    for row in significant
+                )
+                + "."
+            )
+        if not_computable:
+            lines.append(
+                f"{len(not_computable)} requested pairwise comparison(s) were "
+                "not computable under the supplied data or permutation design "
+                "and remain visible with reasons in the exported table."
+            )
     if permdisp and permdisp.get("status") != "not_computable":
         lines.append(
             "Homogeneity of multivariate dispersion was assessed with "
@@ -878,6 +954,11 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 f"{metadata.get('permanova_permutations', 0)}"
             ),
             f"- PERMANOVA seed: {metadata.get('permanova_seed', 0)}",
+            (
+                "- Pairwise PERMANOVA and p adjustment: "
+                f"{metadata.get('pairwise_permanova', False)}, "
+                f"{metadata.get('pairwise_p_adjust_method', '')}"
+            ),
             f"- Permutation block field: {metadata.get('permutation_block', '')}",
             (
                 "- PERMDISP permutations requested: "
@@ -914,6 +995,11 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "- A significant PERMDISP result indicates unequal within-group "
                 "dispersion, not a difference in group centroids; interpret a "
                 "corresponding PERMANOVA cautiously."
+            ),
+            (
+                "- Treat the Holm-adjusted p-value as the primary pairwise "
+                "result. Pairwise tests should follow a pre-specified omnibus "
+                "question rather than be selected after inspecting the data."
             ),
             (
                 "- Restricted label permutations control the randomization "
@@ -955,6 +1041,11 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "https://doi.org/10.1111/j.1541-0420.2005.00440.x"
             ),
             (
+                "- Holm, S. (1979). A simple sequentially rejective multiple "
+                "test procedure. *Scandinavian Journal of Statistics*, 6, "
+                "65–70."
+            ),
+            (
                 "- Legendre, P. & Anderson, M. J. (1999). Distance-based "
                 "redundancy analysis: testing multispecies responses in "
                 "multifactorial ecological experiments. *Ecological Monographs*, "
@@ -992,6 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
             permanova_permutations=args.permanova_permutations,
             permanova_seed=args.permanova_seed,
             permdisp_permutations=args.permdisp_permutations,
+            pairwise_permanova=args.pairwise_permanova,
             permutation_block=args.permutation_block,
             mantel_fields=args.mantel_field,
             mantel_method=args.mantel_method,

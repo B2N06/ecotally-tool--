@@ -550,6 +550,68 @@ class IoAndCliTests(unittest.TestCase):
         self.assertEqual(payload["permdisp_groups"], [])
         self.assertEqual(payload["permdisp_sites"], [])
 
+    def test_cli_exports_holm_adjusted_pairwise_permanova(self):
+        observations = self.write_csv(
+            [
+                {"site": "a1", "species": "x", "abundance": 9},
+                {"site": "a1", "species": "y", "abundance": 1},
+                {"site": "a2", "species": "x", "abundance": 8},
+                {"site": "a2", "species": "y", "abundance": 2},
+                {"site": "b1", "species": "x", "abundance": 6},
+                {"site": "b1", "species": "y", "abundance": 4},
+                {"site": "b2", "species": "x", "abundance": 4},
+                {"site": "b2", "species": "y", "abundance": 6},
+                {"site": "c1", "species": "x", "abundance": 1},
+                {"site": "c1", "species": "y", "abundance": 9},
+                {"site": "c2", "species": "x", "abundance": 2},
+                {"site": "c2", "species": "y", "abundance": 8},
+            ]
+        )
+        metadata = self.write_csv(
+            [
+                {"site": "a1", "treatment": "A"},
+                {"site": "a2", "treatment": "A"},
+                {"site": "b1", "treatment": "B"},
+                {"site": "b2", "treatment": "B"},
+                {"site": "c1", "treatment": "C"},
+                {"site": "c2", "treatment": "C"},
+            ],
+            headers=("site", "treatment"),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main(
+                [
+                    str(observations),
+                    "--format",
+                    "json",
+                    "--site-metadata",
+                    str(metadata),
+                    "--group-by",
+                    "treatment",
+                    "--permanova-permutations",
+                    "99",
+                    "--pairwise-permanova",
+                ]
+            )
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["metadata"][0]["pairwise_permanova"])
+        self.assertEqual(payload["metadata"][0]["pairwise_p_adjust_method"], "holm")
+        self.assertEqual(len(payload["pairwise_permanova"]), 3)
+        self.assertTrue(
+            all(
+                row["adjustment_family_size"] == 3
+                for row in payload["pairwise_permanova"]
+            )
+        )
+        self.assertTrue(
+            all("p_value_adjusted" in row for row in payload["pairwise_permanova"])
+        )
+        methods = render_methods(payload)
+        self.assertIn("Holm's step-down", methods)
+        self.assertIn("pairwise_permanova.csv", methods)
+
     def test_cli_audits_paired_permutation_blocks(self):
         observations = self.write_csv(
             [

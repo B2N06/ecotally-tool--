@@ -12,9 +12,9 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_version_is_consistent_across_release_files(self):
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        windows_info = (
-            ROOT / "packaging/windows_version_info.txt"
-        ).read_text(encoding="utf-8")
+        windows_info = (ROOT / "packaging/windows_version_info.txt").read_text(
+            encoding="utf-8"
+        )
         self.assertIn(f'version = "{__version__}"', pyproject)
         self.assertRegex(citation, rf"(?m)^version: {re.escape(__version__)}$")
         self.assertIn(
@@ -73,6 +73,8 @@ class ReleaseMetadataTests(unittest.TestCase):
             "packaging/00-开始使用.txt",
             "packaging/windows_version_info.txt",
             "package_release.ps1",
+            "examples/three-habitats.csv",
+            "examples/three-habitats-metadata.csv",
         ):
             with self.subTest(name=name):
                 self.assertTrue((ROOT / name).is_file())

@@ -11,7 +11,10 @@ def _self_test() -> int:
     from ecotally.association import bray_curtis_environment_mantel
     from ecotally.cli import analyze
     from ecotally.desktop import analysis_options
-    from ecotally.inference import bray_curtis_permdisp
+    from ecotally.inference import (
+        bray_curtis_permdisp,
+        pairwise_bray_curtis_permanova,
+    )
 
     if getattr(sys, "frozen", False):
         from tkinter import Tk
@@ -80,6 +83,24 @@ def _self_test() -> int:
         or association.permutations_evaluated != 8
     ):
         raise RuntimeError("Packaged Mantel self-test returned unexpected results")
+    pairwise = pairwise_bray_curtis_permanova(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    pairwise_row = pairwise[0].to_dict()
+    if (
+        len(pairwise) != 1
+        or pairwise_row["status"] != "ok"
+        or pairwise_row["adjustment_family_size"] != 1
+        or pairwise_row["unique_labelings"] != 8
+    ):
+        raise RuntimeError(
+            "Packaged pairwise PERMANOVA self-test returned unexpected results"
+        )
     options = analysis_options(
         sampling=False,
         uncertainty=False,

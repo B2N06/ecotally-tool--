@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import combinations
 from math import factorial, isfinite, sqrt
 from statistics import median
 from typing import Callable, Iterator, Mapping, Sequence
@@ -182,6 +183,122 @@ class PermanovaResult:
 
     def permutation_block_rows(self) -> list[dict[str, object]]:
         return self.permutation_design.block_rows(group_by=self.group_by)
+
+
+@dataclass(frozen=True)
+class PairwisePermanovaComparison:
+    """One pairwise PERMANOVA result with family-wise error correction."""
+
+    group_by: str
+    group_a: str
+    group_b: str
+    site_count_a: int
+    site_count_b: int
+    result: PermanovaResult | None
+    message: str
+    p_value_adjusted: float | None
+    p_adjust_method: str
+    adjustment_family_size: int
+    alpha: float
+
+    @property
+    def status(self) -> str:
+        return "ok" if self.result is not None else "not_computable"
+
+    def to_dict(self) -> dict[str, object]:
+        row: dict[str, object] = {
+            "group_by": self.group_by,
+            "metric": "bray_curtis",
+            "group_a": self.group_a,
+            "group_b": self.group_b,
+            "comparison": f"{self.group_a} vs {self.group_b}",
+            "site_count": self.site_count_a + self.site_count_b,
+            "site_count_a": self.site_count_a,
+            "site_count_b": self.site_count_b,
+            "degrees_of_freedom_between": "",
+            "degrees_of_freedom_within": "",
+            "sum_squares_between": "",
+            "sum_squares_within": "",
+            "sum_squares_total": "",
+            "pseudo_f": "",
+            "r_squared": "",
+            "p_value_raw": "",
+            "p_value_adjusted": "",
+            "p_adjust_method": self.p_adjust_method,
+            "adjustment_family_size": self.adjustment_family_size,
+            "alpha": self.alpha,
+            "significant_raw": "",
+            "significant_adjusted": "",
+            "requested_permutations": "",
+            "permutations_evaluated": "",
+            "permutation_mode": "",
+            "seed": "",
+            "excluded_site_count": "",
+            "permutation_scheme": "",
+            "permutation_block": "",
+            "permutation_block_count": "",
+            "exchangeable_block_count": "",
+            "unique_labelings": "",
+            "status": self.status,
+            "message": self.message,
+        }
+        if self.result is None:
+            return row
+        result = self.result
+        adjusted = float(self.p_value_adjusted)
+        row.update(
+            {
+                "site_count": result.site_count,
+                "degrees_of_freedom_between": result.degrees_of_freedom_between,
+                "degrees_of_freedom_within": result.degrees_of_freedom_within,
+                "sum_squares_between": result.sum_squares_between,
+                "sum_squares_within": result.sum_squares_within,
+                "sum_squares_total": result.sum_squares_total,
+                "pseudo_f": result.pseudo_f,
+                "r_squared": result.r_squared,
+                "p_value_raw": result.p_value,
+                "p_value_adjusted": adjusted,
+                "significant_raw": result.p_value <= self.alpha,
+                "significant_adjusted": adjusted <= self.alpha,
+                "requested_permutations": result.requested_permutations,
+                "permutations_evaluated": result.permutations_evaluated,
+                "permutation_mode": result.permutation_mode,
+                "seed": result.seed,
+                "excluded_site_count": result.excluded_site_count,
+                **result.permutation_design.summary_dict(),
+            }
+        )
+        return row
+
+    def permutation_block_rows(self) -> list[dict[str, object]]:
+        if self.result is None:
+            return []
+        return [
+            {
+                "group_a": self.group_a,
+                "group_b": self.group_b,
+                "comparison": f"{self.group_a} vs {self.group_b}",
+                **row,
+            }
+            for row in self.result.permutation_block_rows()
+        ]
+
+
+def holm_adjust(p_values: Sequence[float]) -> list[float]:
+    """Adjust p-values with Holm's step-down family-wise error procedure."""
+
+    values = [float(value) for value in p_values]
+    if any(not isfinite(value) or value < 0 or value > 1 for value in values):
+        raise ValueError("p-values must be finite and between zero and one")
+    adjusted = [0.0] * len(values)
+    running_maximum = 0.0
+    for rank, (original_index, p_value) in enumerate(
+        sorted(enumerate(values), key=lambda item: (item[1], item[0]))
+    ):
+        candidate = (len(values) - rank) * p_value
+        running_maximum = max(running_maximum, candidate)
+        adjusted[original_index] = min(1.0, running_maximum)
+    return adjusted
 
 
 @dataclass(frozen=True)
@@ -839,3 +956,106 @@ def one_way_permanova(
         group_sizes=tuple(sorted(counts.items())),
         permutation_design=permutation_design,
     )
+
+
+def pairwise_bray_curtis_permanova(
+    communities: Mapping[str, Mapping[str, float]],
+    group_by_site: Mapping[str, str],
+    *,
+    group_by: str,
+    permutations: int = 999,
+    seed: int | None = 0,
+    permutation_blocks_by_site: Mapping[str, str] | None = None,
+    permutation_block: str | None = None,
+    alpha: float = 0.05,
+) -> tuple[PairwisePermanovaComparison, ...]:
+    """Run all pairwise group PERMANOVAs and apply Holm correction."""
+
+    if permutations < 99:
+        raise ValueError("pairwise PERMANOVA permutations must be at least 99")
+    if not group_by:
+        raise ValueError("pairwise PERMANOVA group_by must be non-empty")
+    if not 0 < alpha <= 1:
+        raise ValueError(
+            "pairwise PERMANOVA alpha must be greater than 0 and at most 1"
+        )
+    usable_sites = [
+        site
+        for site in sorted(communities)
+        if site in group_by_site
+        and group_by_site[site]
+        and sum(float(value) for value in communities[site].values()) > 0
+    ]
+    groups = sorted({str(group_by_site[site]) for site in usable_sites})
+    if len(groups) < 2:
+        raise ValueError("pairwise PERMANOVA requires at least two non-empty groups")
+    _blocks_for_sites(
+        usable_sites,
+        permutation_blocks_by_site,
+        block_field=permutation_block,
+    )
+
+    comparisons: list[PairwisePermanovaComparison] = []
+    for group_a, group_b in combinations(groups, 2):
+        pair = {group_a, group_b}
+        pair_communities = {
+            site: community
+            for site, community in communities.items()
+            if str(group_by_site.get(site, "")) in pair
+        }
+        pair_groups = {
+            site: str(group_by_site[site])
+            for site in pair_communities
+            if site in group_by_site
+        }
+        counts = Counter(
+            pair_groups[site]
+            for site, community in pair_communities.items()
+            if site in pair_groups
+            and sum(float(value) for value in community.values()) > 0
+        )
+        try:
+            result = one_way_permanova(
+                pair_communities,
+                pair_groups,
+                group_by=group_by,
+                permutations=permutations,
+                seed=seed,
+                permutation_blocks_by_site=permutation_blocks_by_site,
+                permutation_block=permutation_block,
+            )
+        except ValueError as exc:
+            result = None
+            message = str(exc)
+        else:
+            message = ""
+        comparisons.append(
+            PairwisePermanovaComparison(
+                group_by=group_by,
+                group_a=group_a,
+                group_b=group_b,
+                site_count_a=counts.get(group_a, 0),
+                site_count_b=counts.get(group_b, 0),
+                result=result,
+                message=message,
+                p_value_adjusted=None,
+                p_adjust_method="holm",
+                adjustment_family_size=0,
+                alpha=alpha,
+            )
+        )
+
+    family_size = len(comparisons)
+    adjusted_values = holm_adjust(
+        [
+            comparison.result.p_value if comparison.result is not None else 1.0
+            for comparison in comparisons
+        ]
+    )
+    for index, (comparison, adjusted) in enumerate(zip(comparisons, adjusted_values)):
+        comparisons[index] = replace(
+            comparison,
+            p_value_adjusted=(adjusted if comparison.result is not None else None),
+            adjustment_family_size=family_size,
+        )
+    return tuple(comparisons)

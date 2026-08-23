@@ -1,10 +1,12 @@
 import unittest
-from itertools import product
+from itertools import permutations, product
 
 from ecotally.inference import (
     bray_curtis_permdisp,
+    holm_adjust,
     one_way_permanova,
     one_way_permdisp,
+    pairwise_bray_curtis_permanova,
     permutation_group_difference,
 )
 
@@ -69,6 +71,152 @@ class InferenceTests(unittest.TestCase):
         )
         self.assertEqual(result.permutation_design.scheme, "unrestricted")
         self.assertEqual(result.permutation_design.unique_labelings, 6)
+
+    def test_holm_adjustment_is_monotone_in_ranked_p_values(self):
+        self.assertEqual(holm_adjust([0.01, 0.03, 0.04]), [0.03, 0.06, 0.06])
+        self.assertEqual(holm_adjust([0.5]), [0.5])
+        self.assertEqual(holm_adjust([]), [])
+        with self.assertRaisesRegex(ValueError, "between zero and one"):
+            holm_adjust([0.2, 1.1])
+
+    def test_pairwise_permanova_matches_independent_exact_enumeration(self):
+        communities = {
+            "a1": {"x": 9, "y": 1},
+            "a2": {"x": 8, "y": 2},
+            "b1": {"x": 6, "y": 4},
+            "b2": {"x": 4, "y": 6},
+            "c1": {"x": 1, "y": 9},
+            "c2": {"x": 2, "y": 8},
+        }
+        groups = {site: site[0].upper() for site in communities}
+        comparisons = pairwise_bray_curtis_permanova(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+        )
+        rows = [comparison.to_dict() for comparison in comparisons]
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(row["status"] == "ok" for row in rows))
+        self.assertTrue(all(row["permutation_mode"] == "exact" for row in rows))
+        self.assertTrue(all(row["permutations_evaluated"] == 6 for row in rows))
+        self.assertTrue(all(row["adjustment_family_size"] == 3 for row in rows))
+
+        def bray(first, second):
+            numerator = sum(
+                abs(first.get(species, 0) - second.get(species, 0))
+                for species in set(first) | set(second)
+            )
+            denominator = sum(first.values()) + sum(second.values())
+            return numerator / denominator
+
+        def pseudo_f(distances, labels):
+            size = len(labels)
+            total = (
+                sum(
+                    distances[first][second] ** 2
+                    for first in range(size - 1)
+                    for second in range(first + 1, size)
+                )
+                / size
+            )
+            within = 0.0
+            for group in sorted(set(labels)):
+                indices = [
+                    index for index, label in enumerate(labels) if label == group
+                ]
+                within += sum(
+                    distances[first][second] ** 2
+                    for offset, first in enumerate(indices[:-1])
+                    for second in indices[offset + 1 :]
+                ) / len(indices)
+            return (total - within) / (within / (size - 2))
+
+        raw_p_values = []
+        for row in rows:
+            selected = sorted(
+                site
+                for site in communities
+                if groups[site] in {row["group_a"], row["group_b"]}
+            )
+            labels = [groups[site] for site in selected]
+            distances = [
+                [bray(communities[first], communities[second]) for second in selected]
+                for first in selected
+            ]
+            observed = pseudo_f(distances, labels)
+            labelings = sorted(set(permutations(labels)))
+            expected_p = sum(
+                pseudo_f(distances, labeling) + 1e-12 >= observed
+                for labeling in labelings
+            ) / len(labelings)
+            self.assertAlmostEqual(row["p_value_raw"], expected_p)
+            raw_p_values.append(expected_p)
+        expected_adjusted = holm_adjust(raw_p_values)
+        self.assertEqual(
+            [row["p_value_adjusted"] for row in rows],
+            expected_adjusted,
+        )
+
+    def test_pairwise_permanova_preserves_blocks_and_reports_untestable_pairs(self):
+        communities = {
+            "a1": {"x": 9, "y": 1},
+            "a2": {"x": 8, "y": 2},
+            "b1": {"x": 6, "y": 4},
+            "b2": {"x": 4, "y": 6},
+            "c1": {"x": 1, "y": 9},
+            "c2": {"x": 2, "y": 8},
+        }
+        groups = {site: site[0].upper() for site in communities}
+        complete_blocks = {
+            "a1": "p1",
+            "b1": "p1",
+            "c1": "p1",
+            "a2": "p2",
+            "b2": "p2",
+            "c2": "p2",
+        }
+        comparisons = pairwise_bray_curtis_permanova(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+            permutation_blocks_by_site=complete_blocks,
+            permutation_block="pair",
+        )
+        rows = [comparison.to_dict() for comparison in comparisons]
+        self.assertTrue(all(row["unique_labelings"] == 4 for row in rows))
+        self.assertEqual(
+            sum(len(comparison.permutation_block_rows()) for comparison in comparisons),
+            6,
+        )
+
+        incomplete_blocks = {
+            **{site: complete_blocks[site] for site in ("a1", "a2", "b1", "b2")},
+            "c1": "c1-only",
+            "c2": "c2-only",
+        }
+        incomplete = pairwise_bray_curtis_permanova(
+            communities,
+            groups,
+            group_by="treatment",
+            permutations=99,
+            permutation_blocks_by_site=incomplete_blocks,
+            permutation_block="pair",
+        )
+        incomplete_rows = [comparison.to_dict() for comparison in incomplete]
+        self.assertEqual(
+            [row["status"] for row in incomplete_rows],
+            ["ok", "not_computable", "not_computable"],
+        )
+        self.assertTrue(
+            all(row["adjustment_family_size"] == 3 for row in incomplete_rows)
+        )
+        self.assertAlmostEqual(
+            incomplete_rows[0]["p_value_adjusted"],
+            holm_adjust([incomplete_rows[0]["p_value_raw"], 1.0, 1.0])[0],
+        )
+        self.assertIn("at least one block", incomplete_rows[1]["message"])
 
     def test_permanova_exact_permutations_stay_within_pairs(self):
         communities = {

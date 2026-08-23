@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.32.0 - 2026-08-24
+
+- Add optional post-hoc Bray-Curtis PERMANOVA for every unordered group pair.
+- Apply Holm's step-down family-wise p-value adjustment across the complete
+  requested pair family and export raw/adjusted significance separately.
+- Rebuild the restricted permutation design after each pairwise subset, with
+  pair-specific exact or Monte Carlo counts and block-by-block audits.
+- Retain pairs that lack replication, variation, or exchangeable block labels
+  as explicit `not_computable` rows instead of silently dropping them.
+- Keep every requested pair in the conservative Holm family, treating an
+  unavailable hypothesis as non-rejected while leaving its exported p blank.
+- Add pairwise group interpretation to the desktop UI, CLI, Markdown report,
+  manuscript methods text, analysis bundle, and packaged self-test.
+- Add a complete three-habitat, three-transect example for omnibus, pairwise,
+  dispersion, and environmental-association workflows.
+- Cross-check raw pairwise p-values against an independent exact enumeration
+  and cover Holm ordering, incomplete blocks, and end-to-end JSON output.
+
 ## 0.31.0 - 2026-08-17
 
 - Add Pearson and Spearman Mantel tests between Bray-Curtis community

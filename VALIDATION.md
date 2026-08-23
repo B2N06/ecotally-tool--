@@ -3,6 +3,33 @@
 EcoTally keeps the production runtime dependency-light, but release validation
 uses independent numerical implementations when available.
 
+## EcoTally 0.32.0
+
+Validation date: 2026-08-24.
+
+### Pairwise PERMANOVA and Holm adjustment
+
+A permanent three-group test independently calculates Bray-Curtis distances,
+PERMANOVA pseudo-F, and every unique `4!/(2!2!) = 6` labeling for each of the
+three two-group subsets. EcoTally matches all three independently enumerated
+raw exact p-values. A separate Holm reference checks `[0.01, 0.03, 0.04]`
+against `[0.03, 0.06, 0.06]` and covers invalid p-values and empty families.
+
+A complete two-block, three-group design produces three pairwise spaces of
+`2² = 4` labelings and six pair/block audit rows. An incomplete design confirms
+that the exchangeable pair remains computable while two non-exchangeable pairs
+remain visible as `not_computable`. The conservative Holm family still records
+all three requested pairs, internally treating each unavailable hypothesis as
+non-rejected (`p = 1`) while leaving its exported p-value blank.
+
+The packaged example uses three habitats crossed with three transects. The
+omnibus restricted test enumerates `(3!)³ = 216` labelings and gives
+`p = 0.0277778`. Each of the three pairwise tests enumerates `2³ = 8`
+labelings; raw `p = 0.25` and Holm-adjusted `p = 0.75` correctly show that three
+blocks provide insufficient pairwise resolution despite the omnibus result.
+This is retained as an important small-sample interpretation case rather than
+altered to manufacture significant contrasts.
+
 ## EcoTally 0.31.0
 
 Validation date: 2026-08-17.

@@ -52,6 +52,9 @@ otherwise. A paired centroid-based PERMDISP test checks whether apparent group
 separation may instead be accompanied by unequal within-group spread. For
 paired plots, blocks, or repeated sampling units, both tests can restrict label
 permutations within a site-metadata field and export a block-by-block audit.
+For multi-group studies, optional post-hoc pairwise PERMANOVA retests every
+group pair under the same exchangeability rule and controls family-wise error
+with Holm-adjusted p-values; untestable pairs remain visible with a reason.
 Mantel tests relate Bray-Curtis community dissimilarity to absolute differences
 in numeric environmental metadata using Pearson or Spearman correlation,
 whole-site row/column permutations, explicit exclusions, and the same optional
@@ -230,9 +233,10 @@ permutation p-value.
 Test whether replicated habitats differ in their full community composition:
 
 ```shell
-python -m ecotally examples/observations.csv \
-  --site-metadata examples/site-metadata.csv --group-by habitat \
+python -m ecotally examples/three-habitats.csv \
+  --site-metadata examples/three-habitats-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --pairwise-permanova \
   --permutation-block transect \
   --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
@@ -249,6 +253,19 @@ field such as `transect`, labels are permuted only among sites in the same
 block; `permutation_blocks.csv` records every block and its group counts. This
 restriction changes the randomization scheme but does not fit block as a model
 term, so use it only when treatment labels are exchangeable within blocks.
+
+With `--pairwise-permanova`, `pairwise_permanova.csv` reports every group pair,
+pair-specific sample sizes, pseudo-F, R², raw p-value, Holm-adjusted p-value,
+and whether the adjusted 0.05 threshold was met. The Holm adjustment family
+contains every requested pair, and its adjusted p-value is the primary
+inferential result. A non-computable pair is conservatively counted as a
+non-rejected hypothesis while its exported p-value stays blank.
+`pairwise_permutation_blocks.csv` records the
+exchangeability audit separately for every pair. A pair that lacks replication,
+variation, or a valid within-block label exchange is retained as
+`not_computable`; it is not silently removed from the Holm family.
+Pairwise tests should follow a pre-specified omnibus question rather than be
+selected after inspecting the results.
 
 The same example also tests whether sites with larger elevation differences
 have larger Bray-Curtis dissimilarities. `mantel.csv` reports Mantel r, the
