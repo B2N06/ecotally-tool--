@@ -1,6 +1,8 @@
 # EcoTally
 
 [简体中文](README.zh-CN.md) · [Methods and formulas](METHODOLOGY.md) ·
+[Numerical validation](VALIDATION.md) ·
+[Similar-tool review](ECOSYSTEM_COMPARISON.md) ·
 [Contributing](CONTRIBUTING.md) · [Release notes](RELEASE_NOTES.md) ·
 [Roadmap](ROADMAP.md)
 
@@ -9,13 +11,17 @@
 Have a spreadsheet with sampling sites, species names, and counts? EcoTally
 turns it into an easy-to-read biodiversity report. It helps you see how many
 species were found, whether a community is dominated by a few species, how
-different sites are, and whether sampling may have missed species.
+different sites are, and whether sampling may have missed species. With a
+site-information table, it can also test whether replicated habitats or
+treatments differ in overall species composition.
 
 **Windows users can download `EcoTally.exe` and start without installing
 Python or writing code.** Choose a CSV/TSV file, select the questions you want
 to answer, and export the results. The app explains the main findings in plain
 language while keeping the full calculation details for coursework and
-reproducible research.
+reproducible research. Complete exports include copy-ready methods text,
+analysis tables, input hashes, and an editable vector ordination figure for
+use while preparing a paper.
 
 ![EcoTally Windows desktop interface](design-reference-desktop.png)
 
@@ -38,6 +44,22 @@ Hellinger-based LCBD and SCBD partitions identify unusually composed sites and
 the species contributing most to overall beta diversity.
 Pairwise Sørensen dissimilarity is partitioned into turnover and nestedness,
 distinguishing species replacement from richness differences.
+Bray-Curtis PCoA summarizes compositional separation among sites and exports
+all eigenvalue diagnostics needed to judge the two-dimensional view.
+One-way PERMANOVA tests two or more replicated groups with exact enumeration
+when the permutation space is small and fixed-seed Monte Carlo permutations
+otherwise. A paired centroid-based PERMDISP test checks whether apparent group
+separation may instead be accompanied by unequal within-group spread. For
+paired plots, blocks, or repeated sampling units, both tests can restrict label
+permutations within a site-metadata field and export a block-by-block audit.
+For multi-group studies, optional post-hoc pairwise PERMANOVA retests every
+group pair under the same exchangeability rule and controls family-wise error
+with Holm-adjusted p-values; matching pairwise PERMDISP diagnostics localize
+unequal spread, and untestable pairs remain visible with a reason.
+Mantel tests relate Bray-Curtis community dissimilarity to absolute differences
+in numeric environmental metadata using Pearson or Spearman correlation,
+whole-site row/column permutations, explicit exclusions, and the same optional
+within-block restriction.
 
 ## Windows desktop app
 
@@ -117,6 +139,18 @@ python -m ecotally examples/observations.csv --format matrix
 python -m ecotally examples/observations.csv --format matrix --metric jaccard
 ```
 
+Create Bray-Curtis PCoA scores and a vector ordination figure:
+
+```shell
+python -m ecotally examples/observations.csv --pcoa-axes 2 \
+  --format bundle -o pcoa-analysis
+```
+
+The bundle contains `ordination.csv`, the full eigenvalue table,
+negative-eigenvalue diagnostics, and `ordination.svg`. Axis proportions use
+the sum of positive eigenvalues. A large negative eigenvalue is flagged because
+Bray-Curtis is not always exactly Euclidean.
+
 Analyze numeric functional traits:
 
 ```shell
@@ -155,8 +189,9 @@ dependencies:
 python -m ecotally examples/observations.csv --format svg -o diversity.svg
 ```
 
-Export a self-describing analysis bundle with full JSON, a manifest, and one
-CSV per non-empty report section:
+Export a self-describing analysis bundle with full JSON, Markdown, manuscript
+methods text, a SHA-256 manifest, one CSV per non-empty report section, and the
+PCoA figure when ordination is enabled:
 
 ```shell
 python -m ecotally examples/observations.csv --format bundle -o analysis
@@ -196,12 +231,69 @@ The report defines the effect as `mean(group_b) - mean(group_a)`, with group
 names sorted for deterministic direction, and reports a corrected two-sided
 permutation p-value.
 
+Test whether replicated habitats differ in their full community composition:
+
+```shell
+python -m ecotally examples/three-habitats.csv \
+  --site-metadata examples/three-habitats-metadata.csv --group-by habitat \
+  --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --pairwise-permanova --pairwise-permdisp \
+  --permutation-block transect \
+  --mantel-field elevation_m --mantel-method spearman \
+  --format bundle -o paper-analysis
+```
+
+PERMANOVA reports sums of squares, pseudo-F, R², p-value, group sizes,
+permutation mode, and seed. The same command automatically runs centroid-based
+PERMDISP and exports the F statistic, p-value, group mean/median/SD distances,
+and every site's distance to its group centroid. Each group must contain at
+least two non-empty sites. A significant PERMDISP result indicates unequal
+spread, so interpret the corresponding PERMANOVA cautiously. Without
+`--permutation-block`, labels are permuted across all included sites. With a
+field such as `transect`, labels are permuted only among sites in the same
+block; `permutation_blocks.csv` records every block and its group counts. This
+restriction changes the randomization scheme but does not fit block as a model
+term, so use it only when treatment labels are exchangeable within blocks.
+
+With `--pairwise-permanova`, `pairwise_permanova.csv` reports every group pair,
+pair-specific sample sizes, pseudo-F, R², raw p-value, Holm-adjusted p-value,
+and whether the adjusted 0.05 threshold was met. The Holm adjustment family
+contains every requested pair, and its adjusted p-value is the primary
+inferential result. A non-computable pair is conservatively counted as a
+non-rejected hypothesis while its exported p-value stays blank.
+`pairwise_permutation_blocks.csv` records the
+exchangeability audit separately for every pair. A pair that lacks replication,
+variation, or a valid within-block label exchange is retained as
+`not_computable`; it is not silently removed from the Holm family.
+Pairwise tests should follow a pre-specified omnibus question rather than be
+selected after inspecting the results.
+
+With `--pairwise-permdisp`, `pairwise_permdisp.csv` gives each PERMANOVA pair a
+matching centroid-dispersion diagnostic, with raw and Holm-adjusted p-values.
+Its companion group, site, and block tables expose the underlying distances
+and exchangeability design. The adjustment family again contains every
+requested pair; a non-computable pair stays visible and is conservatively
+non-rejected. A Holm-significant PERMDISP pair indicates unequal within-group
+spread, not different group centroids, so interpret the corresponding
+pairwise PERMANOVA cautiously.
+
+The same example also tests whether sites with larger elevation differences
+have larger Bray-Curtis dissimilarities. `mantel.csv` reports Mantel r, the
+two-sided permutation p-value, mode, seed, and exclusions;
+`mantel_distances.csv` exposes every paired community and environmental
+distance. Mantel r is a distance-matrix association, not a response slope or
+causal effect. Shared spatial or temporal gradients can produce an association,
+and p-values from multiple `--mantel-field` options are not adjusted.
+
 ## Development
 
 ```shell
 python -m pip install -e .
 python -m unittest discover -s tests
 ```
+
+Release-level numerical cross-checks are recorded in
+[VALIDATION.md](VALIDATION.md).
 
 ## Data conventions
 

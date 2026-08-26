@@ -5,7 +5,6 @@ from pathlib import Path
 
 from ecotally import __version__
 
-
 ROOT = Path(__file__).parents[1]
 
 
@@ -13,13 +12,20 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_version_is_consistent_across_release_files(self):
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        windows_info = (
-            ROOT / "packaging/windows_version_info.txt"
-        ).read_text(encoding="utf-8")
+        windows_info = (ROOT / "packaging/windows_version_info.txt").read_text(
+            encoding="utf-8"
+        )
         self.assertIn(f'version = "{__version__}"', pyproject)
         self.assertRegex(citation, rf"(?m)^version: {re.escape(__version__)}$")
+        self.assertIn(
+            'repository-code: "https://github.com/B2N06/ecotally-tool--"',
+            citation,
+        )
         self.assertIn(f"StringStruct('FileVersion', '{__version__}')", windows_info)
         self.assertIn(f"StringStruct('ProductVersion', '{__version__}')", windows_info)
+        numeric_version = tuple(int(part) for part in __version__.split(".")) + (0,)
+        self.assertIn(f"filevers={numeric_version}", windows_info)
+        self.assertIn(f"prodvers={numeric_version}", windows_info)
 
     def test_desktop_source_has_no_network_imports(self):
         prohibited = {
@@ -58,11 +64,17 @@ class ReleaseMetadataTests(unittest.TestCase):
             "WINDOWS_SECURITY.md",
             "RELEASE_NOTES.md",
             "ROADMAP.md",
+            "VALIDATION.md",
+            "ECOSYSTEM_COMPARISON.md",
             ".github/ISSUE_TEMPLATE/bug_report.yml",
             ".github/ISSUE_TEMPLATE/feature_request.yml",
             ".github/pull_request_template.md",
             ".github/workflows/windows-build.yml",
+            "packaging/00-开始使用.txt",
             "packaging/windows_version_info.txt",
+            "package_release.ps1",
+            "examples/three-habitats.csv",
+            "examples/three-habitats-metadata.csv",
         ):
             with self.subTest(name=name):
                 self.assertTrue((ROOT / name).is_file())

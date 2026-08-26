@@ -8,8 +8,22 @@ def _self_test() -> int:
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
+    from ecotally.association import bray_curtis_environment_mantel
     from ecotally.cli import analyze
     from ecotally.desktop import analysis_options
+    from ecotally.inference import (
+        bray_curtis_permdisp,
+        pairwise_bray_curtis_permanova,
+        pairwise_bray_curtis_permdisp,
+    )
+
+    if getattr(sys, "frozen", False):
+        from tkinter import Tk
+
+        root = Tk()
+        root.withdraw()
+        root.update_idletasks()
+        root.destroy()
 
     with TemporaryDirectory(prefix="ecotally-self-test-") as directory:
         source = Path(directory) / "observations.csv"
@@ -21,10 +35,91 @@ def _self_test() -> int:
             "meadow,clover,2\n",
             encoding="utf-8",
         )
-        report = analyze(source)
+        report = analyze(source, pcoa_axes=2)
     sites = report.get("sites", [])
     if len(sites) != 2:
         raise RuntimeError("Packaged analysis self-test returned unexpected results")
+    if len(report.get("ordination", [])) != 2:
+        raise RuntimeError("Packaged PCoA self-test returned unexpected results")
+    communities = {
+        "a1": {"x": 9, "y": 1},
+        "a2": {"x": 7, "y": 3},
+        "a3": {"x": 6, "y": 4},
+        "b1": {"x": 4, "y": 6},
+        "b2": {"x": 2, "y": 8},
+        "b3": {"x": 1, "y": 9},
+    }
+    groups = {site: site[0].upper() for site in communities}
+    pairs = {site: f"pair-{site[1]}" for site in communities}
+    dispersion = bray_curtis_permdisp(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    if (
+        dispersion.site_count != 6
+        or dispersion.center != "centroid"
+        or dispersion.permutation_design.scheme != "within_blocks"
+        or dispersion.permutations_evaluated != 8
+    ):
+        raise RuntimeError("Packaged PERMDISP self-test returned unexpected results")
+    metadata = {
+        site: {"elevation": str(100 + index * 10)}
+        for index, site in enumerate(communities)
+    }
+    association = bray_curtis_environment_mantel(
+        communities,
+        metadata,
+        environment_field="elevation",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    if (
+        association.site_count != 6
+        or association.permutation_design.scheme != "within_blocks"
+        or association.permutations_evaluated != 8
+    ):
+        raise RuntimeError("Packaged Mantel self-test returned unexpected results")
+    pairwise = pairwise_bray_curtis_permanova(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    pairwise_row = pairwise[0].to_dict()
+    if (
+        len(pairwise) != 1
+        or pairwise_row["status"] != "ok"
+        or pairwise_row["adjustment_family_size"] != 1
+        or pairwise_row["unique_labelings"] != 8
+    ):
+        raise RuntimeError(
+            "Packaged pairwise PERMANOVA self-test returned unexpected results"
+        )
+    pairwise_dispersion = pairwise_bray_curtis_permdisp(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    pairwise_dispersion_row = pairwise_dispersion[0].to_dict()
+    if (
+        len(pairwise_dispersion) != 1
+        or pairwise_dispersion_row["status"] != "ok"
+        or pairwise_dispersion_row["adjustment_family_size"] != 1
+        or pairwise_dispersion_row["unique_labelings"] != 8
+    ):
+        raise RuntimeError(
+            "Packaged pairwise PERMDISP self-test returned unexpected results"
+        )
     options = analysis_options(
         sampling=False,
         uncertainty=False,

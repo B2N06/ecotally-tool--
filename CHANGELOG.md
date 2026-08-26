@@ -1,5 +1,107 @@
 # Changelog
 
+## 0.33.0 - 2026-08-24
+
+- Add optional post-hoc centroid PERMDISP for every unordered group pair so
+  each pairwise PERMANOVA has a matching dispersion diagnostic.
+- Apply Holm family-wise adjustment to pairwise dispersion p-values and keep
+  every requested pair in the family, including explicit non-computable rows.
+- Rebuild and export pair-specific restricted-permutation designs, group
+  distance summaries, site-to-centroid distances, and block audits.
+- Add publication-oriented Methods wording and cautions that significant
+  dispersion concerns spread rather than evidence for different centroids.
+- Expose the diagnostic through the Python API, CLI, desktop workflow,
+  Markdown report, reproducible bundle, and packaged executable self-test.
+- Cross-check every wrapper result against direct two-group PERMDISP calls and
+  cover Holm adjustment, unavailable comparisons, and end-to-end export.
+- Keep the Windows release packager compatible with Windows PowerShell 5 while
+  retaining an explicit staging-directory containment check for checksum paths.
+
+## 0.32.0 - 2026-08-24
+
+- Add optional post-hoc Bray-Curtis PERMANOVA for every unordered group pair.
+- Apply Holm's step-down family-wise p-value adjustment across the complete
+  requested pair family and export raw/adjusted significance separately.
+- Rebuild the restricted permutation design after each pairwise subset, with
+  pair-specific exact or Monte Carlo counts and block-by-block audits.
+- Retain pairs that lack replication, variation, or exchangeable block labels
+  as explicit `not_computable` rows instead of silently dropping them.
+- Keep every requested pair in the conservative Holm family, treating an
+  unavailable hypothesis as non-rejected while leaving its exported p blank.
+- Add pairwise group interpretation to the desktop UI, CLI, Markdown report,
+  manuscript methods text, analysis bundle, and packaged self-test.
+- Add a complete three-habitat, three-transect example for omnibus, pairwise,
+  dispersion, and environmental-association workflows.
+- Cross-check raw pairwise p-values against an independent exact enumeration
+  and cover Holm ordering, incomplete blocks, and end-to-end JSON output.
+
+## 0.31.0 - 2026-08-17
+
+- Add Pearson and Spearman Mantel tests between Bray-Curtis community
+  dissimilarity and absolute differences in numeric site metadata.
+- Permute whole environmental-distance rows and columns, with exact enumeration
+  for small spaces, fixed-seed Monte Carlo sampling otherwise, and optional
+  within-block restrictions shared with the field design.
+- Export `mantel.csv`, site/value exclusions, every paired community and
+  environmental distance, and block-by-block matrix-permutation audits.
+- Add Mantel controls and plain-language interpretation to the desktop UI,
+  manuscript-ready methods text, an elevation example, and conservative
+  cautions about causality, autocorrelation, and multiple field scans.
+- Reproduce scikit-bio's documented `r = 0.755928946` example, independently
+  enumerate its exact p-value, and cover ties, numerical scale, blocks,
+  exclusions, and deterministic Monte Carlo behavior.
+- Ensure Mantel pair-distance audit rows use the same tolerance-symmetrized
+  matrices as the reported statistic.
+- Keep the expanded PCoA, group, dispersion, and Mantel explanations visible
+  at the desktop app's default height by reducing only the scrollable table's
+  initial row count.
+
+## 0.30.0 - 2026-08-17
+
+- Add metadata-defined within-block label permutations for one-way PERMANOVA
+  and centroid PERMDISP, suitable for exchangeable pairs and randomized blocks.
+- Enumerate the exact Cartesian product of unique within-block labelings when
+  feasible; otherwise shuffle labels only within blocks using the recorded seed
+  and finite-randomization correction.
+- Export the permutation scheme, block field, total and exchangeable block
+  counts, number of allowed labelings, and `permutation_blocks.csv` audit table.
+- Add a paired-transect example, manuscript methods wording, English and Chinese
+  user guidance, and an independent 16-labeling reference regression test.
+- Stop treating invalid PERMDISP inputs as valid but degenerate results: only
+  mathematically non-computable dispersion cases now receive the explicit
+  `not_computable` report status.
+- Fix desktop result-page clipping when PCoA and group-inference explanations
+  are both present, while keeping the site table expandable.
+- Add a repeatable Windows release packager and store its per-file checksum
+  manifest as UTF-8 so Chinese filenames remain verifiable after extraction.
+
+## 0.29.0 - 2026-08-17
+
+- Add centroid-based Bray-Curtis PERMDISP with exact small-sample enumeration,
+  fixed-seed Monte Carlo permutations, ANOVA components, and site distances.
+- Run PERMDISP automatically beside PERMANOVA and export dedicated result,
+  group-summary, and site-distance tables in analysis bundles.
+- Record the positive-PCoA-axis coordinate convention and negative-eigenvalue
+  ratio so the dispersion method is reproducible and its limitations visible.
+- Reproduce the scikit-bio documented centroid example (`F = 3.670816`) and
+  independently cross-check randomized statistics against NumPy.
+- Add a durable comparison of vegan, scikit-bio, QIIME 2, and iNEXT to guide
+  future compatibility and research features.
+
+## 0.28.0 - 2026-07-18
+
+- Add dependency-light Bray-Curtis PCoA with exported site scores,
+  eigenvalues, explained proportions, and negative-eigenvalue diagnostics.
+- Add one-way, multi-group PERMANOVA with exact small-sample enumeration,
+  reproducible Monte Carlo permutations, pseudo-F, R², and group-size tables.
+- Export an accessible, editable ordination SVG with equal coordinate scaling.
+- Add manuscript-ready `methods.md`, a Markdown report, and the ordination
+  figure to version 2 analysis bundles, with SHA-256 for every listed output.
+- Expand the example dataset to replicated edge and interior sites.
+- Validate the eigensolver against NumPy and PERMANOVA against an independent
+  projection-matrix calculation.
+- Preserve delayed desktop analysis errors so invalid input remains actionable.
+
 ## 0.27.6 - 2026-07-17
 
 - Exclude unused socket, TLS, HTTP, and browser-launch modules from the

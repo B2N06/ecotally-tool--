@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ecotally"
-version = "0.27.6"
+version = "0.33.0"
 description = "Transparent, dependency-light biodiversity analysis"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,11 @@ classifiers = [
   "License :: OSI Approved :: MIT License",
   "Topic :: Scientific/Engineering",
 ]
+
+[project.urls]
+Repository = "https://github.com/B2N06/ecotally-tool--"
+Documentation = "https://github.com/B2N06/ecotally-tool--#readme"
+Changelog = "https://github.com/B2N06/ecotally-tool--/blob/main/CHANGELOG.md"
 
 [project.scripts]
 ecotally = "ecotally.cli:main"

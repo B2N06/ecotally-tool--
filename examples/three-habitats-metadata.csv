@@ -1,0 +1,10 @@
+site,habitat,transect,elevation_m
+wetland-1,wetland,T1,104
+meadow-1,meadow,T1,132
+forest-1,forest,T1,168
+wetland-2,wetland,T2,101
+meadow-2,meadow,T2,136
+forest-2,forest,T2,172
+wetland-3,wetland,T3,108
+meadow-3,meadow,T3,129
+forest-3,forest,T3,165

@@ -1,3 +1,7 @@
-site,habitat,treatment,year,latitude,longitude
-forest-edge,edge,control,2026,40.102,116.305
-forest-core,interior,control,2026,40.108,116.299
+site,habitat,treatment,transect,elevation_m,year,latitude,longitude
+edge-1,edge,control,T1,210,2026,40.102,116.305
+edge-2,edge,control,T2,212,2026,40.103,116.304
+edge-3,edge,control,T3,208,2026,40.104,116.303
+interior-1,interior,control,T1,260,2026,40.108,116.299
+interior-2,interior,control,T2,264,2026,40.109,116.298
+interior-3,interior,control,T3,258,2026,40.110,116.297

@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import tempfile
 import unittest
@@ -7,7 +8,13 @@ from io import StringIO
 from pathlib import Path
 
 from ecotally import __version__
-from ecotally.cli import main, render_markdown, render_matrix, write_bundle
+from ecotally.cli import (
+    main,
+    render_markdown,
+    render_matrix,
+    render_methods,
+    write_bundle,
+)
 from ecotally.io import (
     read_communities_csv,
     read_long_csv,
@@ -51,9 +58,7 @@ class IoAndCliTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(read_communities_csv(tsv), {"forest": {"oak": 3.0}})
-        self.assertEqual(
-            read_communities_csv(semicolon), {"marsh": {"reed": 4.0}}
-        )
+        self.assertEqual(read_communities_csv(semicolon), {"marsh": {"reed": 4.0}})
 
     def test_reader_reports_line_number(self):
         path = self.write_csv(
@@ -190,19 +195,50 @@ class IoAndCliTests(unittest.TestCase):
             "metadata": [{"ecotally_version": __version__}],
             "sites": [{"site": "forest", "richness": 2}],
             "pairwise": [],
+            "ordination": [
+                {"site": "forest", "pcoa1": -0.2, "pcoa2": 0.0},
+                {"site": "marsh", "pcoa1": 0.2, "pcoa2": 0.0},
+            ],
+            "ordination_axes": [
+                {"proportion_explained": 1.0},
+                {"proportion_explained": 0.0},
+            ],
+            "permdisp": [
+                {
+                    "f_value": 1.2,
+                    "p_value": 0.4,
+                    "permutation_mode": "monte_carlo",
+                    "permutations_evaluated": 99,
+                    "seed": 0,
+                }
+            ],
+            "permdisp_groups": [{"group": "forest", "mean_distance_to_centroid": 0.2}],
+            "permdisp_sites": [{"site": "forest", "distance_to_centroid": 0.2}],
         }
         files = write_bundle(report, output)
         self.assertIn("manifest.json", files)
         self.assertIn("sites.csv", files)
         self.assertTrue((output / "report.json").is_file())
+        self.assertTrue((output / "report.md").is_file())
+        self.assertTrue((output / "methods.md").is_file())
+        self.assertTrue((output / "ordination.svg").is_file())
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["ecotally_version"], __version__)
+        self.assertEqual(manifest["version"], 2)
+        self.assertEqual(set(manifest["sha256"]), set(manifest["files"]))
+        for filename, expected_hash in manifest["sha256"].items():
+            self.assertEqual(
+                hashlib.sha256((output / filename).read_bytes()).hexdigest(),
+                expected_hash,
+            )
+        self.assertIn("ordination.svg", manifest["files"])
+        self.assertIn("permdisp.csv", manifest["files"])
+        self.assertIn("permdisp_groups.csv", manifest["files"])
+        self.assertIn("permdisp_sites.csv", manifest["files"])
         self.assertNotIn("pairwise.csv", manifest["files"])
 
     def test_bundle_cli_requires_output_directory(self):
-        path = self.write_csv(
-            [{"site": "forest", "species": "oak", "abundance": 2}]
-        )
+        path = self.write_csv([{"site": "forest", "species": "oak", "abundance": 2}])
         errors = StringIO()
         with redirect_stderr(errors):
             code = main([str(path), "--format", "bundle"])
@@ -295,9 +331,7 @@ class IoAndCliTests(unittest.TestCase):
         )
         output = StringIO()
         with redirect_stdout(output):
-            code = main(
-                [str(path), "--format", "json", "--hill-orders", "0,0.5,1,2"]
-            )
+            code = main([str(path), "--format", "json", "--hill-orders", "0,0.5,1,2"])
         payload = json.loads(output.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual(len(payload["hill_profile"]), 4)
@@ -361,9 +395,7 @@ class IoAndCliTests(unittest.TestCase):
             {row["code"] for row in payload["metadata_issues"]},
             {"missing_site_metadata", "unused_site_metadata"},
         )
-        self.assertEqual(
-            len(payload["metadata"][0]["site_metadata_sha256"]), 64
-        )
+        self.assertEqual(len(payload["metadata"][0]["site_metadata_sha256"]), 64)
 
     def test_cli_group_summary(self):
         observations = self.write_csv(
@@ -404,9 +436,7 @@ class IoAndCliTests(unittest.TestCase):
         self.assertEqual(payload["metadata"][0]["group_by"], "treatment")
 
     def test_group_by_requires_metadata(self):
-        path = self.write_csv(
-            [{"site": "forest", "species": "oak", "abundance": 2}]
-        )
+        path = self.write_csv([{"site": "forest", "species": "oak", "abundance": 2}])
         errors = StringIO()
         with redirect_stderr(errors):
             code = main([str(path), "--group-by", "treatment"])
@@ -454,6 +484,313 @@ class IoAndCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(payload["group_test"][0]["difference_b_minus_a"], 1)
         self.assertEqual(payload["group_test"][0]["permutations"], 20)
+
+    def test_cli_pcoa_and_permanova_outputs_reproducible_tables(self):
+        observations = self.write_csv(
+            [
+                {"site": "a1", "species": "x", "abundance": 10},
+                {"site": "a1", "species": "y", "abundance": 0},
+                {"site": "a2", "species": "x", "abundance": 9},
+                {"site": "a2", "species": "y", "abundance": 1},
+                {"site": "b1", "species": "x", "abundance": 1},
+                {"site": "b1", "species": "y", "abundance": 9},
+                {"site": "b2", "species": "x", "abundance": 0},
+                {"site": "b2", "species": "y", "abundance": 10},
+            ]
+        )
+        metadata = self.write_csv(
+            [
+                {"site": "a1", "treatment": "A"},
+                {"site": "a2", "treatment": "A"},
+                {"site": "b1", "treatment": "B"},
+                {"site": "b2", "treatment": "B"},
+            ],
+            headers=("site", "treatment"),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main(
+                [
+                    str(observations),
+                    "--format",
+                    "json",
+                    "--site-metadata",
+                    str(metadata),
+                    "--group-by",
+                    "treatment",
+                    "--pcoa-axes",
+                    "2",
+                    "--permanova-permutations",
+                    "99",
+                    "--permanova-seed",
+                    "42",
+                ]
+            )
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(len(payload["ordination"]), 4)
+        self.assertEqual(payload["ordination"][0]["group_by"], "treatment")
+        self.assertEqual(payload["ordination"][0]["group"], "A")
+        self.assertEqual(payload["metadata"][0]["pcoa_axes"], 2)
+        self.assertEqual(
+            payload["metadata"][0]["permanova_permutations"],
+            99,
+        )
+        self.assertEqual(payload["metadata"][0]["permdisp_permutations"], 99)
+        result = payload["permanova"][0]
+        self.assertAlmostEqual(result["pseudo_f"], 162.0)
+        self.assertAlmostEqual(result["r_squared"], 81 / 82)
+        self.assertAlmostEqual(result["p_value"], 1 / 3)
+        self.assertEqual(result["permutation_mode"], "exact")
+        self.assertEqual(result["permutations_evaluated"], 6)
+        dispersion = payload["permdisp"][0]
+        self.assertEqual(dispersion["coordinate_space"], "positive_pcoa_axes")
+        self.assertEqual(dispersion["status"], "not_computable")
+        self.assertIn("identical", dispersion["message"])
+        self.assertEqual(payload["permdisp_groups"], [])
+        self.assertEqual(payload["permdisp_sites"], [])
+
+    def test_cli_exports_holm_adjusted_pairwise_permanova(self):
+        observations = self.write_csv(
+            [
+                {"site": "a1", "species": "x", "abundance": 9},
+                {"site": "a1", "species": "y", "abundance": 1},
+                {"site": "a2", "species": "x", "abundance": 8},
+                {"site": "a2", "species": "y", "abundance": 2},
+                {"site": "b1", "species": "x", "abundance": 6},
+                {"site": "b1", "species": "y", "abundance": 4},
+                {"site": "b2", "species": "x", "abundance": 4},
+                {"site": "b2", "species": "y", "abundance": 6},
+                {"site": "c1", "species": "x", "abundance": 1},
+                {"site": "c1", "species": "y", "abundance": 9},
+                {"site": "c2", "species": "x", "abundance": 2},
+                {"site": "c2", "species": "y", "abundance": 8},
+            ]
+        )
+        metadata = self.write_csv(
+            [
+                {"site": "a1", "treatment": "A"},
+                {"site": "a2", "treatment": "A"},
+                {"site": "b1", "treatment": "B"},
+                {"site": "b2", "treatment": "B"},
+                {"site": "c1", "treatment": "C"},
+                {"site": "c2", "treatment": "C"},
+            ],
+            headers=("site", "treatment"),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main(
+                [
+                    str(observations),
+                    "--format",
+                    "json",
+                    "--site-metadata",
+                    str(metadata),
+                    "--group-by",
+                    "treatment",
+                    "--permanova-permutations",
+                    "99",
+                    "--pairwise-permanova",
+                    "--pairwise-permdisp",
+                ]
+            )
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["metadata"][0]["pairwise_permanova"])
+        self.assertEqual(payload["metadata"][0]["pairwise_p_adjust_method"], "holm")
+        self.assertEqual(len(payload["pairwise_permanova"]), 3)
+        self.assertTrue(
+            all(
+                row["adjustment_family_size"] == 3
+                for row in payload["pairwise_permanova"]
+            )
+        )
+        self.assertTrue(
+            all("p_value_adjusted" in row for row in payload["pairwise_permanova"])
+        )
+        self.assertTrue(payload["metadata"][0]["pairwise_permdisp"])
+        self.assertEqual(
+            payload["metadata"][0]["pairwise_permdisp_p_adjust_method"],
+            "holm",
+        )
+        self.assertEqual(len(payload["pairwise_permdisp"]), 3)
+        self.assertTrue(
+            all(
+                row["adjustment_family_size"] == 3
+                for row in payload["pairwise_permdisp"]
+            )
+        )
+        self.assertTrue(
+            all(
+                row["status"] == "not_computable"
+                for row in payload["pairwise_permdisp"]
+            )
+        )
+        self.assertEqual(payload["pairwise_permdisp_groups"], [])
+        self.assertEqual(payload["pairwise_permdisp_sites"], [])
+        methods = render_methods(payload)
+        self.assertIn("Holm's step-down", methods)
+        self.assertIn("pairwise_permanova.csv", methods)
+        self.assertIn("pairwise_permdisp.csv", methods)
+
+    def test_cli_audits_paired_permutation_blocks(self):
+        observations = self.write_csv(
+            [
+                {"site": "a1", "species": "x", "abundance": 10},
+                {"site": "a1", "species": "y", "abundance": 0},
+                {"site": "a2", "species": "x", "abundance": 9},
+                {"site": "a2", "species": "y", "abundance": 1},
+                {"site": "a3", "species": "x", "abundance": 7},
+                {"site": "a3", "species": "y", "abundance": 3},
+                {"site": "b1", "species": "x", "abundance": 3},
+                {"site": "b1", "species": "y", "abundance": 7},
+                {"site": "b2", "species": "x", "abundance": 1},
+                {"site": "b2", "species": "y", "abundance": 9},
+                {"site": "b3", "species": "x", "abundance": 0},
+                {"site": "b3", "species": "y", "abundance": 10},
+            ]
+        )
+        metadata = self.write_csv(
+            [
+                {
+                    "site": "a1",
+                    "treatment": "A",
+                    "pair": "p1",
+                    "elevation": "10",
+                },
+                {
+                    "site": "b1",
+                    "treatment": "B",
+                    "pair": "p1",
+                    "elevation": "12",
+                },
+                {
+                    "site": "a2",
+                    "treatment": "A",
+                    "pair": "p2",
+                    "elevation": "20",
+                },
+                {
+                    "site": "b2",
+                    "treatment": "B",
+                    "pair": "p2",
+                    "elevation": "24",
+                },
+                {
+                    "site": "a3",
+                    "treatment": "A",
+                    "pair": "p3",
+                    "elevation": "30",
+                },
+                {
+                    "site": "b3",
+                    "treatment": "B",
+                    "pair": "p3",
+                    "elevation": "36",
+                },
+            ],
+            headers=("site", "treatment", "pair", "elevation"),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main(
+                [
+                    str(observations),
+                    "--format",
+                    "json",
+                    "--site-metadata",
+                    str(metadata),
+                    "--group-by",
+                    "treatment",
+                    "--permanova-permutations",
+                    "99",
+                    "--permutation-block",
+                    "pair",
+                    "--mantel-field",
+                    "elevation",
+                    "--mantel-method",
+                    "spearman",
+                ]
+            )
+        payload = json.loads(output.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["metadata"][0]["permutation_block"], "pair")
+        self.assertEqual(
+            payload["permanova"][0]["permutation_scheme"],
+            "within_blocks",
+        )
+        self.assertEqual(payload["permanova"][0]["unique_labelings"], 8)
+        self.assertEqual(payload["permanova"][0]["permutations_evaluated"], 8)
+        self.assertEqual(len(payload["permutation_blocks"]), 3)
+        self.assertTrue(
+            all(
+                row["group_counts"] == "A:1;B:1"
+                for row in payload["permutation_blocks"]
+            )
+        )
+        self.assertEqual(payload["metadata"][0]["mantel_fields"], "elevation")
+        self.assertEqual(payload["mantel"][0]["method"], "spearman")
+        self.assertEqual(payload["mantel"][0]["permutation_scheme"], "within_blocks")
+        self.assertEqual(payload["mantel"][0]["permutations_evaluated"], 8)
+        self.assertEqual(len(payload["mantel_sites"]), 6)
+        self.assertEqual(len(payload["mantel_distances"]), 15)
+        self.assertEqual(len(payload["mantel_blocks"]), 3)
+        methods = render_methods(payload)
+        self.assertIn("labels were permuted only within", methods)
+        self.assertIn("do not fit the block as an explanatory term", methods)
+        self.assertIn("Mantel test", methods)
+        self.assertIn("not a response slope", methods)
+
+    def test_methods_text_carries_parameters_cautions_and_references(self):
+        report = {
+            "metadata": [
+                {
+                    "ecotally_version": __version__,
+                    "source_file": "observations.csv",
+                    "source_sha256": "a" * 64,
+                    "input_layout": "long",
+                    "bootstrap_replicates": 200,
+                    "rarefaction_points": 12,
+                    "pcoa_axes": 2,
+                    "permanova_permutations": 999,
+                    "permanova_seed": 0,
+                    "permdisp_permutations": 999,
+                    "permdisp_center": "centroid",
+                    "permdisp_coordinate_space": "positive_pcoa_axes",
+                }
+            ],
+            "permanova": [
+                {
+                    "group_count": 2,
+                    "group_by": "habitat",
+                    "pseudo_f": 4.2,
+                    "r_squared": 0.3,
+                    "p_value": 0.01,
+                    "permutation_mode": "monte_carlo",
+                    "permutations_evaluated": 999,
+                    "seed": 0,
+                }
+            ],
+            "permdisp": [
+                {
+                    "f_value": 1.3,
+                    "p_value": 0.2,
+                    "permutation_mode": "monte_carlo",
+                    "permutations_evaluated": 999,
+                    "seed": 0,
+                }
+            ],
+        }
+        text = render_methods(report)
+        self.assertIn("EcoTally v", text)
+        self.assertIn("PCoA", text)
+        self.assertIn("PERMANOVA", text)
+        self.assertIn("PERMDISP", text)
+        self.assertIn("within-group dispersion", text)
+        self.assertIn("Anderson, M. J. (2001)", text)
+        self.assertIn("Anderson, M. J. (2006)", text)
+        self.assertIn("a" * 64, text)
 
 
 if __name__ == "__main__":

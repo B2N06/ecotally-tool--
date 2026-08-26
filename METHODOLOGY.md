@@ -56,6 +56,172 @@ Group labels are permuted while group sizes remain fixed. The effect is the
 lexicographically second group mean minus the first; the two-sided p-value
 uses `(b+1)/(B+1)`. Sites missing a group or the metric are excluded.
 
+## Principal coordinates analysis
+
+PCoA starts from the Bray–Curtis dissimilarity matrix `D`. With
+`J = I - 11ᵀ/n`, EcoTally forms the Gower-centered matrix:
+
+`B = -0.5 J D² J`.
+
+The symmetric matrix `B` is decomposed with a cyclic Jacobi eigensolver.
+Site scores on axis `k` equal the corresponding eigenvector multiplied by
+`sqrt(λₖ)` for positive eigenvalue `λₖ`. Axis proportions are calculated as
+`λₖ / Σλ⁺`, using only positive eigenvalues. Eigenvector signs are oriented
+deterministically for byte-stable exports; sign and axis direction have no
+biological meaning.
+
+Bray–Curtis is semimetric and can produce negative eigenvalues. EcoTally
+exports every eigenvalue and reports the magnitude of the largest negative
+eigenvalue relative to the largest positive eigenvalue. A ratio above 0.01 is
+flagged so the two-dimensional plot is not treated as an exact Euclidean
+representation.
+
+## One-way PERMANOVA
+
+For `n` sites in `g` groups, EcoTally calculates Bray–Curtis distances and:
+
+- `SS_total = Σᵢ<ⱼ dᵢⱼ² / n`;
+- `SS_within = Σgroups [Σᵢ<ⱼ in group dᵢⱼ² / n_group]`;
+- `SS_between = SS_total - SS_within`;
+- `pseudo-F = [SS_between/(g-1)] / [SS_within/(n-g)]`;
+- `R² = SS_between / SS_total`.
+
+Group labels are permuted while group sizes remain fixed. Without
+`--permutation-block`, labels can move among every included site. With
+`--permutation-block FIELD`, labels can move only among sites sharing the same
+non-empty value of `FIELD`; the label multiset within every block is preserved.
+For blocks `h`, the number of allowed labelings is
+`Πₕ[nₕ! / Πgroups nₕ,group!]`. At least one block must contain more than one
+group so that a label can move. Blocks containing one group are retained in
+the audit table but contribute one possible labeling.
+
+When the complete allowed set contains at most the requested number plus the
+observed labeling (and no more than 100,000 labelings), EcoTally enumerates it
+exactly, including the observed labeling. Otherwise it uses reproducible
+Monte Carlo permutations and the finite-randomization correction
+`(b+1)/(B+1)`. Monte Carlo shuffling also occurs independently within each
+block. At least two non-empty sites per group are required.
+
+PERMANOVA can respond to differences in multivariate dispersion as well as
+group location. EcoTally therefore runs PERMDISP automatically when PERMANOVA
+is requested. The current implementation is one-factor. Restricted
+permutations control the randomization scheme but do not add the block as an
+explanatory term, estimate a block effect, or remove temporal/spatial
+autocorrelation. They are appropriate only when labels are exchangeable within
+the stated blocks under the sampling design.
+
+## Pairwise post-hoc PERMANOVA and multiplicity control
+
+When pairwise PERMANOVA is requested, EcoTally forms every unordered pair of
+observed groups. Each pair is analyzed on its own site subset with the same
+Bray–Curtis pseudo-F definition, requested permutation count, seed, and block
+field as the omnibus test. Replication and residual degrees of freedom are
+rechecked for the pair. In a restricted design, each pair also receives a new
+within-block permutation design after subsetting; a pair with no block that
+permits its two labels to exchange is not testable.
+
+Let the `m` requested pairwise hypotheses have p-values sorted as
+`p(1) ≤ ... ≤ p(m)`. Holm's step-down family-wise adjustment is:
+
+`p_adjusted(i) = min[1, max_{j≤i} {(m-j+1) p(j)}]`.
+
+Adjusted values are then returned to their original group pairs. This controls
+the family-wise error rate without requiring independent tests. EcoTally
+reports raw and adjusted p-values but uses the adjusted value for the exported
+`significant_adjusted` indicator. The default alpha is 0.05.
+
+Pairs that cannot be calculated remain in `pairwise_permanova.csv` with
+`status = not_computable` and an explicit reason. The Holm family always
+contains every requested pair. A non-computable pair is conservatively entered
+as `p = 1` for adjustment bookkeeping (it cannot be rejected), while its
+exported raw and adjusted p-value cells remain blank. The full planned family
+size is exported on every row. `pairwise_permutation_blocks.csv` records the
+block composition and exchangeability of every computable pair. Pairwise tests
+are post-hoc localization of a pre-specified group question, not a license to
+select only favorable contrasts. They inherit the same dispersion, causality,
+and exchangeability limitations as the omnibus PERMANOVA.
+
+## Homogeneity of multivariate dispersion (PERMDISP)
+
+Centroid-based PERMDISP is calculated from the same Bray-Curtis matrix and
+group labels as PERMANOVA. EcoTally retains every positive PCoA axis and
+calculates each site's Euclidean distance `zᵢ` to its group centroid. A
+one-way ANOVA on those distances gives:
+
+- `SS_between = Σgroups n_group (mean(z_group) - mean(z))²`;
+- `SS_within = Σgroups Σi in group (zᵢ - mean(z_group))²`;
+- `F = [SS_between/(g-1)] / [SS_within/(n-g)]`.
+
+The positive-axis convention is recorded as `positive_pcoa_axes` and matches
+the centroid example documented by scikit-bio. The result also records the
+largest-negative to largest-positive eigenvalue ratio. A large ratio warns
+that excluding negative axes can materially affect the Euclidean coordinate
+representation; EcoTally does not silently apply a correction.
+
+Group labels are permuted with fixed group sizes. The unrestricted or
+within-block exact-enumeration and Monte Carlo rules are the same as
+PERMANOVA. Outputs include group mean,
+median, and sample standard deviation of distances and every site's distance
+to its group centroid. A significant result supports unequal dispersion, not
+a difference between group centroids. With too little within-group variation,
+the report marks PERMDISP as not computable rather than suppressing the paired
+PERMANOVA result.
+
+PERMANOVA and PERMDISP share one permutation design and therefore report the
+same scheme, block field, number of blocks, exchangeable-block count, total
+allowed labelings, and block-by-block group counts.
+
+When pairwise PERMDISP is requested, EcoTally subsets the same unordered group
+pairs used by pairwise PERMANOVA and reruns centroid PERMDISP independently in
+each subset. Distances, centroids, positive PCoA coordinates, and any
+within-block permutation space are therefore rebuilt for that pair rather than
+copied from the omnibus result. Each computable pair exports its group distance
+summary, every site-to-centroid distance, F statistic, raw p-value, and
+pair-specific permutation audit.
+
+Pairwise dispersion p-values form their own Holm family, separate from the
+pairwise PERMANOVA family. Every requested pair is included in the family;
+non-computable dispersion hypotheses enter adjustment bookkeeping as `p = 1`
+and remain non-rejected, while their exported raw and adjusted p-value cells
+stay blank with an explicit reason. The adjusted value is used for
+`significant_adjusted`. A significant pairwise PERMDISP result concerns
+unequal spread only. It is a caution for the corresponding location test, not
+evidence that the two group centroids differ.
+
+## Community-environment Mantel association
+
+For each requested numeric site-metadata field, EcoTally includes non-empty
+communities with finite numeric values and requires at least three sites. The
+community matrix contains Bray-Curtis dissimilarities. The environmental
+matrix contains the absolute difference in the field between every pair of
+sites. Missing metadata, missing field values, and empty communities are
+excluded with explicit reason codes; non-numeric or non-finite values are
+errors rather than silent exclusions.
+
+The Mantel statistic is the Pearson correlation between the upper triangles of
+the two distance matrices. With `--mantel-method spearman`, EcoTally assigns
+average ranks to tied distances in each complete triangle before calculating
+the same Pearson formula. The default `two_sided` alternative counts permuted
+statistics whose absolute magnitude is at least the observed magnitude;
+`greater` and `less` alternatives are also available.
+
+Significance is assessed by applying the same site-index permutation to all
+rows and columns of the environmental distance matrix. Pairwise distances are
+never permuted independently. Without a block field, the exact space contains
+`n!` site permutations. With `--permutation-block FIELD`, indices move only
+within blocks and the space contains `Πₕ nₕ!` permutations. EcoTally enumerates
+the complete space, including the identity, when it contains at most the
+requested count plus one and no more than 100,000 permutations. Otherwise it
+uses fixed-seed Monte Carlo permutations and `(b+1)/(B+1)`.
+
+Outputs include Mantel r and p, method, alternative, seed, permutation design,
+environmental summary statistics, every site value and exclusion, every paired
+distance, and a block audit. Mantel r is not a regression slope or causal
+effect. Spatial or temporal autocorrelation and shared gradients can generate
+matrix association, and separate field tests are not multiplicity-adjusted.
+EcoTally does not implement partial Mantel tests because their validity can be
+poor for spatially structured ecological data.
+
 ## Functional diversity
 
 Community-weighted means use abundance renormalized over species with trait
@@ -75,3 +241,16 @@ their loss is exposed by trait coverage.
 EcoTally does not infer detectability, sampling design, taxonomy, causality, or
 statistical independence. Compare sites only when field methods and effort are
 commensurable, or use rarefaction and clearly document remaining limitations.
+
+Method references:
+
+- Anderson, M. J. (2001). *Austral Ecology*, 26, 32–46.
+  https://doi.org/10.1111/j.1442-9993.2001.01070.pp.x
+- Anderson, M. J. (2006). *Biometrics*, 62, 245–253.
+  https://doi.org/10.1111/j.1541-0420.2005.00440.x
+- Gower, J. C. (1966). *Biometrika*, 53, 325–338.
+- Legendre, P. & Anderson, M. J. (1999). *Ecological Monographs*, 69, 1–24.
+  https://doi.org/10.1890/0012-9615%281999%29069%5B0001%3ADBRATM%5D2.0.CO%3B2
+- Mantel, N. (1967). *Cancer Research*, 27, 209–220.
+- Holm, S. (1979). *Scandinavian Journal of Statistics*, 6, 65–70.
+- Borcard, D. & Legendre, P. (2012). *Ecology*, 93, 1473–1481.

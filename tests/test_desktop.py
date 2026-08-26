@@ -1,14 +1,19 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from ecotally.desktop import (
     COLORS,
     EcoTallyDesktop,
     analysis_options,
+    group_inference_summary_text,
     metric_guide_text,
+    ordination_summary_text,
     plain_language_summary,
     preview_tabular_file,
+    suggest_environment_field,
+    suggest_metadata_fields,
 )
 
 
@@ -23,6 +28,17 @@ class DesktopLogicTests(unittest.TestCase):
         app = EcoTallyDesktop.__new__(EcoTallyDesktop)
         app.analysis_running = True
         app.start_analysis()
+
+    def test_analysis_failure_message_survives_delayed_callback(self):
+        callbacks = []
+        app = EcoTallyDesktop.__new__(EcoTallyDesktop)
+        app.root = Mock()
+        app.root.after.side_effect = lambda _delay, callback: callbacks.append(callback)
+        app._analysis_failed = Mock()
+        app._schedule_analysis_failure("bad abundance on line 4")
+        self.assertEqual(len(callbacks), 1)
+        callbacks[0]()
+        app._analysis_failed.assert_called_once_with("bad abundance on line 4")
 
     def test_selected_file_state_is_visually_distinct(self):
         self.assertNotEqual(COLORS["background"], COLORS["surface"])
@@ -53,6 +69,39 @@ class DesktopLogicTests(unittest.TestCase):
         self.assertEqual(options["rarefaction"], 12)
         self.assertEqual(options["hill_orders"], [0, 0.5, 1, 2, 3])
         self.assertTrue(options["standardize_trait_values"])
+        self.assertEqual(options["pcoa_axes"], 2)
+
+    def test_metadata_choices_enable_paired_research_inference(self):
+        options = analysis_options(
+            sampling=True,
+            uncertainty=False,
+            hill_profile=True,
+            traits_path=None,
+            metadata_path="sites.csv",
+            group_by="habitat",
+            permutation_block="transect",
+            environment_field="elevation_m",
+        )
+        self.assertEqual(options["site_metadata_path"], Path("sites.csv"))
+        self.assertEqual(options["group_by"], "habitat")
+        self.assertEqual(options["permanova_permutations"], 999)
+        self.assertEqual(options["permdisp_permutations"], 999)
+        self.assertTrue(options["pairwise_permanova"])
+        self.assertTrue(options["pairwise_permdisp"])
+        self.assertEqual(options["permutation_block"], "transect")
+        self.assertEqual(options["mantel_fields"], ["elevation_m"])
+        self.assertEqual(options["mantel_method"], "spearman")
+        self.assertEqual(
+            suggest_metadata_fields(["year", "transect", "habitat"]),
+            ("habitat", "transect"),
+        )
+        self.assertEqual(
+            suggest_environment_field(
+                ["year", "elevation_m", "transect", "habitat"],
+                excluded=("habitat", "transect"),
+            ),
+            "elevation_m",
+        )
 
     def test_plain_language_summary(self):
         report = {
@@ -122,6 +171,68 @@ class DesktopLogicTests(unittest.TestCase):
         summary = plain_language_summary(report)
         self.assertIn("north、south 的物种丰富度并列最高", summary)
         self.assertIn("north、south 的个体分布并列最均匀", summary)
+
+    def test_ordination_summary_reports_explained_axes_and_warning(self):
+        report = {
+            "ordination_axes": [
+                {"proportion_explained": 0.6},
+                {"proportion_explained": 0.25},
+            ],
+            "ordination_diagnostics": [{"substantial_negative_eigenvalues": True}],
+        }
+        summary = ordination_summary_text(report)
+        self.assertIn("85.0%", summary)
+        self.assertIn("负特征值", summary)
+        self.assertIn("SVG", summary)
+
+    def test_group_inference_summary_explains_blocks_and_dispersion(self):
+        summary = group_inference_summary_text(
+            {
+                "permanova": [
+                    {
+                        "pseudo_f": 4.2,
+                        "r_squared": 0.3,
+                        "p_value": 0.02,
+                        "permutation_scheme": "within_blocks",
+                        "permutation_block": "transect",
+                    }
+                ],
+                "permdisp": [{"p_value": 0.2}],
+                "pairwise_permanova": [
+                    {
+                        "comparison": "control vs restored",
+                        "status": "ok",
+                        "significant_adjusted": True,
+                    }
+                ],
+                "pairwise_permdisp": [
+                    {
+                        "comparison": "control vs restored",
+                        "status": "ok",
+                        "significant_adjusted": True,
+                    }
+                ],
+                "mantel": [
+                    {
+                        "environment_field": "elevation_m",
+                        "mantel_r": 0.7,
+                        "p_value": 0.03,
+                        "permutation_scheme": "within_blocks",
+                        "permutation_block": "transect",
+                    }
+                ],
+            }
+        )
+        self.assertIn("达到常用的 0.05", summary)
+        self.assertIn("transect 的各区组内置换", summary)
+        self.assertIn("未提示明显", summary)
+        self.assertIn("不是因果效应证明", summary)
+        self.assertIn("Holm 校正后", summary)
+        self.assertIn("control vs restored", summary)
+        self.assertIn("两两 PERMDISP", summary)
+        self.assertIn("离散度不等", summary)
+        self.assertIn("Mantel r=0.7", summary)
+        self.assertIn("不是响应斜率", summary)
 
 
 if __name__ == "__main__":
