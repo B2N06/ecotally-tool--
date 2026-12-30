@@ -17,6 +17,28 @@ traceable.
 | [QIIME 2 diversity](https://library.qiime2.org/plugins/qiime2/q2-diversity/overview) | Metadata-driven pipelines, many ecological and phylogenetic distances, rarefaction, PCoA, Mantel, PERMANOVA, PERMDISP, and pairwise group tests | Retain metadata-first group analysis and self-describing artifacts; plan adjusted pairwise tests and more distances without copying a plugin-heavy workflow |
 | [iNEXT](https://github.com/JohnsonHsieh/iNEXT) | Sample-size- and coverage-based rarefaction/extrapolation for Hill numbers q = 0, 1, and 2 with bootstrap intervals | Preserve exact observed-sample rarefaction; add coverage-based standardization and clearly labeled extrapolation in a later validated release |
 
+## Improvement delivered in 0.40.0
+
+EcoTally now integrates the core methodological stack expected in top-tier
+community ecology publications while preserving a zero-dependency standard-
+library core and full SHA-256 audit provenance:
+
+- **Coverage-based Hill rarefaction & extrapolation (`q = 0, 1, 2`)** aligned
+  with Chao & Jost (2012), Chao et al. (2014), and `iNEXT`, including
+  equal-coverage standardization, 2× extrapolation guards, and `rarefaction.svg`.
+- **Lingoes & Cailliez negative-eigenvalue corrections** aligned with
+  `ape::pcoa` and `vegan::wcmdscale`, propagating cleanly into PCoA,
+  omnibus/pairwise PERMDISP, and db-RDA with explicit method labels.
+- **Distance-based RDA (`db-RDA`)** aligned with Legendre & Anderson (1999)
+  and `vegan::capscale` / `dbrda`, reporting Peres-Neto adjusted `R²`, Type III
+  marginal term tests with Holm adjustment, and `dbrda.svg` biplots.
+- **Indicator species analysis (`IndVal`)** aligned with Dufrêne & Legendre
+  (1997) and `indicspecies`, with Benjamini–Hochberg FDR and Holm corrections,
+  plus 95% bootstrap effect-size CIs for two-group tests and Nekola–White
+  distance-decay OLS slopes on Mantel tests.
+- **Reviewer verification suite (`scripts/verify_numerical_accuracy.py`)**
+  providing one-command NumPy cross-checks and 60×120 timing benchmarks.
+
 ## Improvement delivered in 0.35.0
 
 Multivariate analyses (`community_pcoa`, one-way and pairwise PERMANOVA,
@@ -119,13 +141,12 @@ explicit method label rather than silently changing old results.
 
 ## Prioritized gaps
 
-1. Explicitly named negative-axis corrections (such as Lingoes/Cailliez) for
-   PCoA and PERMDISP.
-2. Planned-contrast support and richer repeated-measures models.
-3. Constrained ordination (db-RDA/CCA) and spatial distance-decay analysis
-   beyond Mantel and `envfit`.
-4. Coverage-based rarefaction/extrapolation for Hill q = 0, 1, and 2.
-5. Additional ecological and phylogenetic distance measures.
+1. Multi-factor / interaction PERMANOVA and partial db-RDA variance
+   partitioning (`varpart`).
+2. Phylogenetic diversity and phylogenetic beta-diversity (Faith's PD, UniFrac)
+   from Newick trees.
+3. Richer longitudinal / repeated-measures mixed-design inference.
+4. Stable 1.0 schemas after public community feedback and journal peer review.
 
 Every addition should preserve reproducible seeds, exact enumeration where
 feasible, visible exclusions, numerical cross-checks, and stable export names.

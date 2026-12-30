@@ -85,3 +85,16 @@ final result for 0.28.0: passed
   repositioned PCoA hover tooltips away from canvas edges.
 
 final result for 0.35.0: passed
+
+## EcoTally 0.40.0 follow-up
+
+- Extended live screenshot QA to cover the 6-tab research workspace: Step 2
+  negative-eigenvalue correction combobox (`不校正` / `Lingoes` / `Cailliez`),
+  Tab 4 (`指示物种与覆盖率` combining IndVal and equal-coverage Hill tables),
+  and Tab 6 (`论文 Methods` with right-pinned `复制 BibTeX` and
+  `复制 Methods 文本` controls).
+- Resolved narrow combobox clipping and toolbar button squeeze by packing
+  right-side actions first and tightening combobox labels; verified spotless
+  alignment at 1240 × 820 and automated 980 × 680 minimum-height geometry checks.
+
+final result for 0.40.0: passed

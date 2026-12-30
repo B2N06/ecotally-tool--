@@ -1,7 +1,35 @@
 # Numerical validation
 
 EcoTally keeps the production runtime dependency-light, but release validation
-uses independent numerical implementations when available.
+uses independent numerical implementations when available. Reviewers can
+reproduce the full cross-check and timing suite locally with:
+
+```shell
+PYTHONPATH=src python scripts/verify_numerical_accuracy.py
+```
+
+## EcoTally 0.40.0
+
+Validation date: 2026-12-30.
+
+### Independent cross-check summary (`scripts/verify_numerical_accuracy.py`)
+
+| Method | Reference implementation | Trials / Design | Measured max absolute error |
+| --- | --- | --- | --- |
+| Large-N rarefaction (`N=2000, m=1000`) | Exact Python `Fraction` | 6-species count vector | `8.686e-13` |
+| Lingoes PCoA correction (`c₁`) | `numpy.linalg.eigvalsh` | 30 non-Euclidean semimetrics (`n=4–10`) | `1.332e-15` |
+| Cailliez PCoA correction (`c₂`) | Exact `2n × 2n` Cailliez block `eigvals` | 30 non-Euclidean semimetrics (`n=4–10`) | `5.892e-12` |
+| `envfit` `R²` / unit direction | `numpy.linalg.lstsq` | 50 random & rank-deficient matrices | `1.876e-14` / `2.617e-14` |
+| Spatial-median PERMDISP | KKT subgradient / `10⁻⁸` scale invariance | 50 random 2D–5D clouds + scikit-bio matrix | `1.359e-11` / `2.665e-15` |
+| db-RDA `R²` / `pseudo-F` / marginal SS | Independent NumPy QR projection | 30 multi-predictor models (`p=1–3`) | `8.993e-15` / `5.307e-14` / `2.842e-13` |
+| Chao–Jost coverage & BH-FDR | Analytic Chao–Jost & R `p.adjust("BH")` | Exact formulas + hypergeometric `q=1` | `< 1e-12` (exact) |
+
+### Pure-Python runtime benchmark (60 sites × 120 species, Python 3.12)
+
+- Bray–Curtis PCoA: `0.409 s`
+- One-way PERMANOVA (999 permutations): `0.227 s`
+- Centroid PERMDISP (999 permutations): `0.688 s`
+- IndVal indicator species (120 species × 999 permutations): `0.689 s`
 
 ## EcoTally 0.34.0
 

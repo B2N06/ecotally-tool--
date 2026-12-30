@@ -29,6 +29,23 @@ use equal-tailed percentile bounds. The CLI uses a fixed seed for reproducible
 reports; these intervals describe resampling uncertainty, not every source of
 ecological or sampling uncertainty.
 
+## Coverage-based rarefaction and extrapolation (Hill q = 0, 1, 2)
+
+For integer count data, EcoTally implements the unified sample-completeness
+framework of Chao & Jost (2012) and Chao et al. (2014):
+
+- Chao–Jost sample coverage: `Ĉ(n) = 1 - (f₁/n) · A`, where
+  `A = n f̂₀ / (n f̂₀ + f₁)` and `f̂₀` is the Chao1 unseen-richness estimate.
+- Interpolated coverage (`m < n`) and extrapolated coverage (`n + m*`) are
+  evaluated in log-gamma space (`lgamma`) so large counts never overflow.
+- Hill numbers `q = 0` (richness), `q = 1` (exponential Shannon via exact
+  hypergeometric interpolation and Chao–Wang–Jost 2013 asymptotic entropy
+  extrapolation), and `q = 2` (exact unbiased inverse Simpson) are evaluated
+  along the curve and standardized across sites to a common base coverage `C*`
+  (defaulting to the minimum safe 2× extrapolated coverage across usable sites).
+  Extrapolation beyond 2× reference size is explicitly flagged rather than
+  silently reported.
+
 ## Beta and gamma diversity
 
 - Jaccard dissimilarity: `1 - c/(a+b-c)`.
@@ -74,7 +91,48 @@ Bray–Curtis is semimetric and can produce negative eigenvalues. EcoTally
 exports every eigenvalue and reports the magnitude of the largest negative
 eigenvalue relative to the largest positive eigenvalue. A ratio above 0.01 is
 flagged so the two-dimensional plot is not treated as an exact Euclidean
-representation.
+representation. Two explicit negative-eigenvalue corrections are supported via
+`--pcoa-correction`:
+
+- **Lingoes correction (`lingoes`)**: sets `c₁ = -λ_min` and transforms
+  off-diagonal distances as `d'ᵢⱼ = sqrt(dᵢⱼ² + 2c₁)`, guaranteeing zero
+  negative eigenvalues while preserving the ordering of positive axes.
+- **Cailliez correction (`cailliez`)**: finds the smallest additive constant
+  `c₂ > 0` such that `d'ᵢⱼ = dᵢⱼ + c₂` yields a positive semi-definite
+  Gower-centered matrix (`λ_min ≥ 0`).
+
+Both corrections record their explicit method name and constant in diagnostics,
+PERMDISP coordinate-space metadata, and manuscript methods output.
+
+## Distance-based redundancy analysis (db-RDA)
+
+Following Legendre & Anderson (1999), EcoTally projects the positive-eigenvalue
+(or Lingoes/Cailliez-corrected) community coordinate matrix `Y` onto the
+orthonormal basis `Q` of centered, z-score-standardized continuous environmental
+predictors `Z` (rank `r`):
+
+- `SS_constrained = ||Qᵀ Y||_F²`, `SS_unconstrained = SS_total - SS_constrained`;
+- `pseudo-F = [SS_constrained / r] / [SS_unconstrained / (n - r - 1)]`;
+- `R² = SS_constrained / SS_total`;
+- Peres-Neto et al. (2006) adjusted `R²_adj = 1 - [(n - 1)/(n - r - 1)](1 - R²)`.
+
+Global significance and Type III marginal per-predictor effects (`by="margin"`,
+Holm-adjusted) are tested with exact enumeration or fixed-seed Monte Carlo
+permutations (supporting `--permutation-block`). Collinear predictors with
+zero marginal degrees of freedom are explicitly marked `not_computable`.
+
+## Indicator species analysis (IndVal)
+
+Following Dufrêne & Legendre (1997), for species `i` and group `j`:
+
+- Specificity `Aᵢⱼ = mean(nᵢⱼ) / Σₖ mean(nᵢₖ)` (group-size equalized);
+- Fidelity `Bᵢⱼ = (occupied sites of species i in group j) / nⱼ`;
+- `IndValᵢⱼ = Aᵢⱼ · Bᵢⱼ`, plus `sqrt(IndValᵢⱼ)` (De Cáceres & Legendre 2009).
+
+Each species is assigned to the group maximizing `IndValᵢⱼ`; permutation
+p-values recompute `maxⱼ IndValᵢⱼ` under each unrestricted or within-block
+relabeling and are adjusted across all species with both Benjamini–Hochberg
+FDR (1995) and Holm (1979).
 
 ## One-way PERMANOVA
 
@@ -284,3 +342,24 @@ Method references:
 - Vardi, Y. & Zhang, C.-H. (2000). The multivariate L1-median and associated
   data depth. *PNAS*, 97(4), 1423–1426.
   https://doi.org/10.1073/pnas.97.4.1423
+- Chao, A. & Jost, L. (2012). Coverage-based rarefaction and extrapolation:
+  standardizing samples by completeness rather than size. *Ecology*, 93(12),
+  2533–2547. https://doi.org/10.1890/11-1952.1
+- Chao, A., Gotelli, N. J., Hsieh, T. C., Sander, E. L., Ma, K. H., Colwell,
+  R. K. & Ellison, A. M. (2014). Rarefaction and extrapolation with Hill
+  numbers. *Ecological Monographs*, 84(1), 45–67.
+  https://doi.org/10.1890/13-0133.1
+- Cailliez, F. (1983). The analytical solution of the additive constant
+  problem. *Psychometrika*, 48, 305–308. https://doi.org/10.1007/BF02294026
+- Lingoes, J. C. (1971). Some boundary conditions for a monotone analysis of
+  symmetric matrices. *Psychometrika*, 36, 195–203.
+- Peres-Neto, P. R., Legendre, P., Dray, S. & Borcard, D. (2006). Variation
+  partitioning of species data matrices. *Ecology*, 87(10), 2614–2625.
+  https://doi.org/10.1890/0012-9658(2006)87[2614:VPOSDM]2.0.CO;2
+- Dufrêne, M. & Legendre, P. (1997). Species assemblages and indicator species.
+  *Ecological Monographs*, 67(3), 345–366.
+  https://doi.org/10.1890/0012-9615(1997)067[0345:SAAIST]2.0.CO;2
+- Benjamini, Y. & Hochberg, Y. (1995). Controlling the false discovery rate.
+  *Journal of the Royal Statistical Society B*, 57(1), 289–300.
+- Nekola, J. C. & White, P. S. (1999). The distance decay of similarity in
+  biogeography and ecology. *Journal of Biogeography*, 26, 867–878.

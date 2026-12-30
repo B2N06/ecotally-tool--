@@ -17,19 +17,25 @@
 **Windows 用户直接下载 `EcoTally.exe` 就能使用，不需要安装 Python，也不用
 写代码。** 选择 CSV/TSV 表格、勾选想回答的问题，然后查看或导出结果。软件会
 用简单语言说明主要发现，同时保留课程作业和可复现研究需要的完整计算结果。
-完整导出包还包含可直接修改的论文 Methods 文本、分析表、输入文件哈希和
-可编辑的 PCoA 矢量图，方便整理发表论文的补充材料。新版桌面端内置 5 标签页
-结果工作台（含可排序样方表、支持悬停提示与环境箭头的交互式 PCoA 图、组间检验
-汇总、数据质量明细、一键复制 Methods 文本与会话历史回看），并支持在 Bray–Curtis、
-Jaccard 与 Sørensen 距离及质心/空间中位数 PERMDISP 之间自由切换。
+完整导出包还包含可直接修改的论文 Methods 文本、分析表、输入文件哈希以及
+可编辑的 PCoA（`ordination.svg`）、db-RDA（`dbrda.svg`）与稀释/外推曲线
+（`rarefaction.svg`）矢量图，方便整理 SCI 论文与补充材料。新版 `0.40.0`
+桌面端内置 6 标签页科研结果工作台（含可排序样方表、支持悬停提示与环境箭头的
+交互式 PCoA 图、组间检验与 db-RDA 汇总、指示物种 IndVal 与等覆盖率 Hill 数表、
+数据质量明细、一键复制 BibTeX 与论文 Methods 文本及会话历史回看），并支持在
+Bray–Curtis、Jaccard 与 Sørensen 距离、质心/空间中位数 PERMDISP 以及
+Lingoes/Cailliez 负特征值校正之间自由切换。
 
 ![EcoTally Windows 桌面界面](design-reference-desktop.png)
 
 EcoTally 是一个轻量、透明、可复现的开源群落生态学工具。它读取物种丰度
-数据，生成 α、β、γ 多样性、采样完整度、稀释曲线、功能多样性、PCoA、
-PERMANOVA、centroid/空间中位数 PERMDISP、Holm 校正的两两检验、
-环境向量拟合（`envfit`）、Mantel 关联和数据质量报告。核心功能只依赖
-Python 标准库，便于审计计算过程和长期保存工作流。
+数据，生成 α、β、γ 多样性、采样完整度与 Chao–Jost 覆盖率标准化 Hill 数
+（`q = 0, 1, 2` 稀释与 2× 外推曲线）、功能多样性、带 Lingoes/Cailliez 负特征值
+校正的 PCoA、约束排序 db-RDA（Peres-Neto 校正 R² 与 Type III 边际检验）、
+PERMANOVA、centroid/空间中位数 PERMDISP、Holm 校正的两两检验、Dufrêne–Legendre
+指示物种分析（IndVal + BH-FDR / Holm）、两样本 95% Bootstrap 效应量置信区间、
+环境向量拟合（`envfit`）、Mantel 与距离衰减（distance-decay OLS）以及数据质量报告。
+核心运行零第三方依赖、仅依赖 Python 标准库，便于审稿人审计计算过程和长期保存工作流。
 
 ## Windows 桌面版
 
@@ -109,14 +115,18 @@ python -m ecotally examples/observations.csv \
   --site-metadata examples/site-metadata.csv --group-by habitat \
   --group-metric shannon --group-permutations 999 --format markdown
 
-# 检验有重复样方的不同生境是否存在整体群落组成差异
+# 检验有重复样方的不同生境是否存在整体群落组成差异（含 0.40.0 SCI 全套分析与三张 SVG）
 python -m ecotally examples/three-habitats.csv \
   --site-metadata examples/three-habitats-metadata.csv --group-by habitat \
-  --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --coverage-standardization \
+  --pcoa-axes 2 --pcoa-correction lingoes \
+  --permanova-permutations 999 --permanova-seed 0 \
   --permdisp-center median \
   --pairwise-permanova --pairwise-permdisp \
   --permutation-block transect \
   --envfit-field elevation_m \
+  --dbrda-field elevation_m --dbrda-permutations 999 \
+  --indval-permutations 999 \
   --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
 ```
@@ -133,8 +143,18 @@ python -m ecotally examples/three-habitats.csv \
 - 报告包含 Berger–Parker 优势度以及可直接绘图的等级–丰度数据。
 - LCBD 与 SCBD 分解会指出组成最独特的样方和推动整体差异的物种。
 - Sørensen 差异会分解为物种替代与丰富度嵌套两部分。
-- PCoA 使用 Bray–Curtis 距离；报告会列出全部特征值，并在负特征值较大时
-  提醒二维图不能精确表示原始距离。
+- PCoA 支持 Bray–Curtis、Jaccard 和 Sørensen 距离；报告列出全部特征值，
+  可通过 `--pcoa-correction lingoes` 或 `--pcoa-correction cailliez` 消除
+  非欧氏距离引起的负特征值，并同步用于 PERMDISP 离散度计算。
+- `--coverage-standardization` 按 Chao & Jost (2012) 与 Chao et al. (2014)
+  框架计算各样方采样覆盖率与等覆盖率 Hill 数（`q = 0, 1, 2`），默认将外推
+  限制在观测样本量的 2 倍以内，并导出 `coverage_hill.csv`、`coverage_curves.csv`
+  与双面板矢量图 `rarefaction.svg`。
+- `--dbrda-field` 运行 Legendre & Anderson (1999) 距离基冗余分析（db-RDA），
+  报告原始 R²、Peres-Neto et al. (2006) 校正 R²、全局与 Type III 边际
+  Holm 校正置换检验，以及双标图 `dbrda.svg`。
+- `--indval-permutations` 运行 Dufrêne & Legendre (1997) 指示物种分析，输出
+  特异度 A、忠实度 B、IndVal、`sqrt_indval` 以及 BH-FDR 与 Holm 校正 p 值。
 - PERMANOVA 报告平方和、pseudo-F、R²、p 值、组大小、置换方式和随机种子；
   每组至少需要两个非空样方。
 - `--pairwise-permanova` 会对所有组对运行同样的检验，并把同一检验族中的原始
@@ -179,8 +199,9 @@ Pearson 或 Spearman，并可继续限制在 `transect` 内置换。`mantel.csv`
 ## 可复现性
 
 JSON、Markdown 和 `methods.md` 包含 EcoTally 版本、运行参数、输入文件名和
-SHA-256 哈希。相同数据与参数会产生相同的 Bootstrap、PCoA 和置换结果。
-独立数值交叉验证见 [VALIDATION.md](VALIDATION.md)。
+SHA-256 哈希。相同数据与参数会产生相同的 Bootstrap、PCoA、db-RDA、IndVal
+和置换结果。审稿人可直接运行 `PYTHONPATH=src python scripts/verify_numerical_accuracy.py`
+独立核验与 NumPy / 精确有理数参考解的机器精度一致性，详见 [VALIDATION.md](VALIDATION.md)。
 
 ## 开源与引用
 

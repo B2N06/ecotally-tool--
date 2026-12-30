@@ -64,11 +64,19 @@ continuous numeric metadata linearly onto Bray-Curtis PCoA scores with
 Holm-adjusted permutation p-values and `sqrt(R²)`-scaled arrows overlaid on
 `ordination.svg`. PERMDISP supports both centroid (default) and spatial-median
 (`--permdisp-center median`) group centers for omnibus and pairwise dispersion
-diagnostics. PCoA, PERMANOVA, PERMDISP, Mantel, and `envfit` all support
-`--metric {bray_curtis,jaccard,sorensen}` (default: `bray_curtis`). The native
-Windows desktop app provides a five-tab results workspace with an interactive
-PCoA + `envfit` canvas, sortable site metrics, structured inference and quality
-tables, one-click Methods copy, and in-session analysis history.
+diagnostics, with optional Lingoes or Cailliez negative-eigenvalue correction
+(`--pcoa-correction`). PCoA, PERMANOVA, PERMDISP, db-RDA, Mantel, and `envfit`
+all support `--metric {bray_curtis,jaccard,sorensen}` (default: `bray_curtis`).
+For publication-ready community ecology analyses, EcoTally also provides
+Chao–Jost coverage-based rarefaction and extrapolation for Hill numbers
+`q = 0, 1, 2` (`--coverage-standardization`, `rarefaction.svg`), distance-based
+redundancy analysis (`--dbrda-field`, Peres-Neto adjusted `R²`, Type III
+marginal tests, `dbrda.svg`), Dufrêne–Legendre indicator species analysis
+(`--indval-permutations`, BH-FDR & Holm adjusted), bootstrap effect-size CIs,
+and distance-decay slopes. The native Windows desktop app provides a six-tab
+results workspace with an interactive PCoA + `envfit` canvas, sortable site
+metrics, indicator species & coverage tables, one-click Methods and BibTeX
+citation copy, and in-session analysis history.
 
 ## Windows desktop app
 

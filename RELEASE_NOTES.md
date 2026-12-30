@@ -1,17 +1,27 @@
-# EcoTally 0.35.0
+# EcoTally 0.40.0
 
-EcoTally 0.35.0 extends multivariate ordination and inference (PCoA, PERMANOVA,
-centroid/spatial-median PERMDISP, Mantel, and `envfit`) to Jaccard and Sørensen
-dissimilarities alongside Bray-Curtis, and delivers a major upgrade to the
-offline Windows desktop UI with a 5-tab results workspace, interactive PCoA +
-`envfit` canvas with site hover tooltips, sortable site tables, one-click
-Methods clipboard copy, metric/center selectors, a bundled 3-habitat research
-example, and in-session history.
+EcoTally 0.40.0 brings the core statistical toolkit expected in top-tier
+community ecology publications into a zero-dependency, auditable Python and
+offline Windows desktop suite:
+
+- **Coverage-based Hill rarefaction & extrapolation (`q = 0, 1, 2`)**
+  (Chao & Jost 2012; Chao et al. 2014) with equal-coverage site standardization
+  and `rarefaction.svg`.
+- **Lingoes & Cailliez negative-eigenvalue corrections** across PCoA, omnibus/
+  pairwise PERMDISP, and db-RDA (`--pcoa-correction`).
+- **Distance-based RDA (`db-RDA`)** (Legendre & Anderson 1999) with Peres-Neto
+  adjusted `R²`, Type III marginal term tests (Holm), and `dbrda.svg` biplots.
+- **Indicator species analysis (`IndVal`)** (Dufrêne & Legendre 1997) with
+  Benjamini–Hochberg FDR and Holm adjustments, plus 95% bootstrap CIs for
+  two-group differences and Nekola–White distance-decay OLS slopes.
+- **6-tab Windows desktop workspace** with interactive PCoA + `envfit` canvas,
+  IndVal & equal-coverage Hill tables, one-click Methods & BibTeX citation copy,
+  and an independent NumPy verification suite (`scripts/verify_numerical_accuracy.py`).
 
 ## Windows download
 
 Download `EcoTally.exe` for the single-file desktop app, or
-`EcoTally-Windows-x64-v0.35.0.zip` for the app together with Chinese and
+`EcoTally-Windows-x64-v0.40.0.zip` for the app together with Chinese and
 English instructions, methods, validation notes, citation metadata, and
 example data. The files are not Authenticode-signed, so Windows SmartScreen may
 show “unknown publisher.” Verify the matching `.sha256` asset instead of

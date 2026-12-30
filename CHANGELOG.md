@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.40.0 - 2026-12-30
+
+- Add Chao & Jost (2012) / Chao et al. (2014) unified coverage-based
+  rarefaction and extrapolation for Hill numbers `q = 0, 1, 2`
+  (`coverage.py`, `--coverage-standardization`, `--target-coverage`), equal-
+  coverage site standardization with explicit 2× extrapolation guards, and
+  publication-grade `rarefaction.svg` output.
+- Add explicit Lingoes (`c₁ = -λ_min`) and Cailliez (`c₂`) negative-eigenvalue
+  corrections (`--pcoa-correction {none,lingoes,cailliez}`) across PCoA,
+  omnibus/pairwise PERMDISP, and db-RDA, recording explicit coordinate-space
+  labels and correction constants.
+- Add distance-based redundancy analysis (`constrained.py`, `community_dbrda`,
+  `--dbrda-field`) with Peres-Neto et al. (2006) adjusted `R²`, global and
+  Type III marginal permutation tests with Holm adjustment, unconstrained
+  residual axis fallback for single-predictor plots, and `dbrda.svg` biplot
+  export.
+- Add Dufrêne & Legendre (1997) indicator species analysis (`indicator.py`,
+  `indicator_species_analysis`, `--indval-permutations`) with specificity `A`,
+  fidelity `B`, `IndVal`, `sqrt(IndVal)`, exact/Monte Carlo restricted
+  permutations, and Benjamini–Hochberg FDR (`bh_adjust`) plus Holm adjustments.
+- Add deterministic 95% bootstrap effect-size confidence intervals to
+  `permutation_group_difference` and Nekola–White distance-decay OLS regression
+  (`decay_slope`, `decay_intercept`, `decay_r_squared`) to `MantelResult`.
+- Upgrade the native Windows desktop UI to a 6-tab research workspace adding
+  `Negative-eigenvalue correction`, an `Indicator species & coverage` tab,
+  db-RDA rows in the inference tab, and one-click BibTeX software citation copy.
+- Add an independent reviewer verification and benchmark script
+  (`scripts/verify_numerical_accuracy.py`) cross-checking all core algorithms
+  against NumPy and exact rational arithmetic plus 60×120 timing benchmarks.
+
 ## 0.35.0 - 2026-12-30
 
 - Extend PCoA (`community_pcoa`), one-way & pairwise PERMANOVA, centroid &
