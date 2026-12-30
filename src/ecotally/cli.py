@@ -18,6 +18,11 @@ from .beta import (
     normalize_dissimilarity_metric,
 )
 from .contribution import beta_contributions, lcbd_significance
+from .coverage import (
+    chao_jost_coverage,
+    hill_rarefaction_extrapolation,
+    standardize_by_coverage,
+)
 from .diversity import calculate_diversity, hill_number
 from .estimation import estimate_richness, expected_richness, rarefaction_curve
 from .functional import calculate_functional_diversity, standardize_traits
@@ -33,6 +38,7 @@ from .io import read_communities_csv, read_site_metadata_csv, read_traits_csv
 from .ordination import community_pcoa
 from .ordination_svg import render_ordination_svg
 from .quality import audit_communities
+from .rarefaction_svg import render_rarefaction_svg
 from .summary import rank_abundance, summarize_dataset, summarize_species
 from .svg import render_diversity_svg
 from .uncertainty import bootstrap_diversity
@@ -72,6 +78,24 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         metavar="POINTS",
         help="add individual-based rarefaction curves",
+    )
+    parser.add_argument(
+        "--coverage-standardization",
+        action="store_true",
+        help=(
+            "compute Chao-Jost coverage-based rarefaction/extrapolation curves "
+            "and equal-coverage Hill diversity (q = 0, 1, 2)"
+        ),
+    )
+    parser.add_argument(
+        "--target-coverage",
+        type=float,
+        default=None,
+        metavar="C",
+        help=(
+            "target sample coverage in (0, 1] for equal-coverage Hill "
+            "standardization (implies --coverage-standardization)"
+        ),
     )
     parser.add_argument(
         "--metric",
@@ -269,6 +293,8 @@ def analyze(
     metric: str = "bray_curtis",
     bootstrap: int = 0,
     rarefaction: int = 0,
+    coverage_standardization: bool = False,
+    target_coverage: float | None = None,
     traits_path: Path | None = None,
     standardize_trait_values: bool = False,
     hill_orders: list[float] | None = None,
@@ -356,6 +382,9 @@ def analyze(
     normalized_permdisp_center = permdisp_center.lower().strip()
     if normalized_permdisp_center not in {"centroid", "median"}:
         raise ValueError("--permdisp-center must be centroid or median")
+    enable_coverage = coverage_standardization or (target_coverage is not None)
+    if target_coverage is not None and not (0.0 < target_coverage <= 1.0):
+        raise ValueError("--target-coverage must be in (0, 1]")
     effective_permdisp_permutations = permdisp_permutations or permanova_permutations
     sites: list[dict[str, object]] = []
     uncertainty: list[dict[str, object]] = []
@@ -372,6 +401,7 @@ def analyze(
             result = calculate_diversity(communities[site].values())
             row.update(result.to_dict())
             row.update(estimate_richness(communities[site].values()).to_dict())
+            row["chao_jost_coverage"] = chao_jost_coverage(communities[site].values())
         except ValueError:
             if sum(communities[site].values()) == 0:
                 row["status"] = "empty"
@@ -452,6 +482,25 @@ def analyze(
             for community in non_empty_communities
         ]
         dataset["mean_standardized_richness"] = sum(standardized) / len(standardized)
+    coverage_hill: list[dict[str, object]] = []
+    coverage_curves: list[dict[str, object]] = []
+    resolved_target_coverage: float | str = ""
+    if enable_coverage:
+        resolved_target_coverage, standardized_rows = standardize_by_coverage(
+            communities, target_coverage=target_coverage
+        )
+        coverage_hill = [row.to_dict() for row in standardized_rows]
+        curve_points = max(16, rarefaction) if rarefaction else 16
+        for site in sorted(communities):
+            raw_vals = list(communities[site].values())
+            if (
+                sum(float(v) for v in raw_vals) >= 2
+                and all(float(v).is_integer() for v in raw_vals)
+            ):
+                for point in hill_rarefaction_extrapolation(
+                    raw_vals, points=curve_points
+                ):
+                    coverage_curves.append({"site": site, **point.to_dict()})
     metadata: dict[str, object] = {
         "ecotally_version": __version__,
         "source_file": path.name,
@@ -459,6 +508,8 @@ def analyze(
         "input_layout": layout,
         "bootstrap_replicates": bootstrap,
         "rarefaction_points": rarefaction,
+        "coverage_standardization": enable_coverage,
+        "target_coverage": resolved_target_coverage,
         "traits_standardized": standardize_trait_values,
         "hill_orders": ",".join(str(order) for order in (hill_orders or [])),
         "lcbd_permutations": lcbd_permutations,
@@ -747,6 +798,8 @@ def analyze(
         "quality": [issue.to_dict() for issue in audit_communities(communities)],
         "uncertainty": uncertainty,
         "rarefaction": rarefaction_rows,
+        "coverage_hill": coverage_hill,
+        "coverage_curves": coverage_curves,
         "functional": functional,
         "hill_profile": hill_profile,
         "lcbd": contributions["lcbd"],
@@ -844,6 +897,12 @@ def write_bundle(
             encoding="utf-8",
         )
         written.append("ordination.svg")
+    if report.get("coverage_curves"):
+        (output_dir / "rarefaction.svg").write_text(
+            render_rarefaction_svg(report),
+            encoding="utf-8",
+        )
+        written.append("rarefaction.svg")
     checksums = {
         filename: hashlib.sha256((output_dir / filename).read_bytes()).hexdigest()
         for filename in written
@@ -949,6 +1008,10 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("uncertainty", []))
         + "\n## Rarefaction curves\n\n"
         + _markdown_table(report.get("rarefaction", []))
+        + "\n## Equal-coverage Hill diversity (q = 0, 1, 2)\n\n"
+        + _markdown_table(report.get("coverage_hill", []))
+        + "\n## Coverage-based rarefaction and extrapolation curves\n\n"
+        + _markdown_table(report.get("coverage_curves", []))
         + "\n## Functional diversity\n\n"
         + _markdown_table(report.get("functional", []))
         + "\n## Hill diversity profile\n\n"
@@ -1052,6 +1115,20 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             "abundances."
         ),
     ]
+    coverage_hill_rows = report.get("coverage_hill") or []
+    if coverage_hill_rows:
+        target_cov = coverage_hill_rows[0].get("target_coverage", "")
+        ok_sites = [r for r in coverage_hill_rows if r.get("status") == "ok"]
+        extrap_count = sum(1 for r in ok_sites if r.get("method") == "extrapolated")
+        lines.append(
+            "Sample-completeness standardization followed the Chao & Jost "
+            "(2012) and Chao et al. (2014) coverage-based rarefaction and "
+            f"extrapolation framework for Hill numbers q = 0, 1, and 2 at target "
+            f"coverage C = {float(target_cov):.4f} ({len(ok_sites)} computable "
+            f"site(s), {extrap_count} extrapolated within the 2× reference "
+            "sample-size limit; exported in `coverage_hill.csv`, "
+            "`coverage_curves.csv`, and `rarefaction.svg`)."
+        )
     if pcoa_axes:
         lines.append(
             "Compositional differences among sites were summarized by principal "
@@ -1248,6 +1325,11 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             f"- Input layout: `{metadata.get('input_layout', '')}`",
             f"- Bootstrap replicates: {metadata.get('bootstrap_replicates', 0)}",
             f"- Rarefaction points: {metadata.get('rarefaction_points', 0)}",
+            (
+                "- Coverage standardization and target C: "
+                f"{metadata.get('coverage_standardization', False)}, "
+                f"{metadata.get('target_coverage', '')}"
+            ),
             f"- PCoA axes requested: {pcoa_axes}",
             (
                 "- PERMANOVA permutations requested: "
@@ -1383,6 +1465,20 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "a generalized regression approach. *Cancer Research*, 27, "
                 "209–220."
             ),
+            (
+                "- Chao, A. & Jost, L. (2012). Coverage-based rarefaction and "
+                "extrapolation: standardizing samples by completeness rather "
+                "than size. *Ecology*, 93(12), 2533–2547. "
+                "https://doi.org/10.1890/11-1952.1"
+            ),
+            (
+                "- Chao, A., Gotelli, N. J., Hsieh, T. C., Sander, E. L., "
+                "Ma, K. H., Colwell, R. K. & Ellison, A. M. (2014). "
+                "Rarefaction and extrapolation with Hill numbers: a framework "
+                "for sampling and estimation in species diversity studies. "
+                "*Ecological Monographs*, 84(1), 45–67. "
+                "https://doi.org/10.1890/13-0133.1"
+            ),
             "",
         )
     )
@@ -1398,6 +1494,8 @@ def main(argv: list[str] | None = None) -> int:
             metric=args.metric,
             bootstrap=args.bootstrap,
             rarefaction=args.rarefaction,
+            coverage_standardization=args.coverage_standardization,
+            target_coverage=args.target_coverage,
             traits_path=args.traits,
             standardize_trait_values=args.standardize_traits,
             hill_orders=args.hill_orders,

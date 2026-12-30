@@ -19,6 +19,15 @@ from .beta import (
     compare_communities,
 )
 from .contribution import beta_contributions, lcbd_significance
+from .coverage import (
+    CoverageCurvePoint,
+    CoverageStandardizedSite,
+    chao_jost_coverage,
+    hill_at_sample_size,
+    hill_rarefaction_extrapolation,
+    sample_coverage_at_size,
+    standardize_by_coverage,
+)
 from .diversity import DiversityResult, calculate_diversity, hill_number
 from .estimation import RichnessEstimate, estimate_richness, rarefaction_curve
 from .functional import (
@@ -66,6 +75,13 @@ __all__ = [
     "RichnessEstimate",
     "estimate_richness",
     "rarefaction_curve",
+    "CoverageCurvePoint",
+    "CoverageStandardizedSite",
+    "chao_jost_coverage",
+    "sample_coverage_at_size",
+    "hill_at_sample_size",
+    "hill_rarefaction_extrapolation",
+    "standardize_by_coverage",
     "DatasetSummary",
     "summarize_dataset",
     "summarize_species",
