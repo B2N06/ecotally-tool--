@@ -154,7 +154,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         metavar="N",
-        help="export N Bray-Curtis principal coordinate axes",
+        help="export N community principal coordinate axes",
+    )
+    parser.add_argument(
+        "--pcoa-correction",
+        choices=("none", "lingoes", "cailliez"),
+        default="none",
+        help=(
+            "negative-eigenvalue correction for PCoA and PERMDISP: "
+            "none (default), lingoes, or cailliez"
+        ),
     )
     parser.add_argument(
         "--permanova-permutations",
@@ -304,6 +313,7 @@ def analyze(
     group_permutations: int = 0,
     group_metric: str = "shannon",
     pcoa_axes: int = 0,
+    pcoa_correction: str = "none",
     permanova_permutations: int = 0,
     permanova_seed: int | None = 0,
     permdisp_permutations: int = 0,
@@ -385,6 +395,9 @@ def analyze(
     enable_coverage = coverage_standardization or (target_coverage is not None)
     if target_coverage is not None and not (0.0 < target_coverage <= 1.0):
         raise ValueError("--target-coverage must be in (0, 1]")
+    from .ordination import normalize_pcoa_correction
+
+    normalized_pcoa_correction = normalize_pcoa_correction(pcoa_correction)
     effective_permdisp_permutations = permdisp_permutations or permanova_permutations
     sites: list[dict[str, object]] = []
     uncertainty: list[dict[str, object]] = []
@@ -446,7 +459,10 @@ def analyze(
     pcoa_result = None
     if pcoa_axes:
         pcoa_result = community_pcoa(
-            communities, metric=normalized_metric, dimensions=pcoa_axes
+            communities,
+            metric=normalized_metric,
+            dimensions=pcoa_axes,
+            correction=normalized_pcoa_correction,
         )
         ordination = pcoa_result.coordinate_rows()
         for row in ordination:
@@ -518,6 +534,7 @@ def analyze(
         "group_metric": group_metric,
         "pcoa_axes": pcoa_axes,
         "pcoa_metric": normalized_metric if pcoa_axes else "",
+        "pcoa_correction": normalized_pcoa_correction if (pcoa_axes or effective_permdisp_permutations) else "",
         "multivariate_metric": normalized_metric,
         "permanova_permutations": permanova_permutations,
         "permanova_seed": permanova_seed,
@@ -526,7 +543,17 @@ def analyze(
             normalized_permdisp_center if effective_permdisp_permutations else ""
         ),
         "permdisp_coordinate_space": (
-            "positive_pcoa_axes" if effective_permdisp_permutations else ""
+            (
+                "lingoes_corrected_pcoa_axes"
+                if normalized_pcoa_correction == "lingoes"
+                else (
+                    "cailliez_corrected_pcoa_axes"
+                    if normalized_pcoa_correction == "cailliez"
+                    else "positive_pcoa_axes"
+                )
+            )
+            if effective_permdisp_permutations
+            else ""
         ),
         "pairwise_permanova": pairwise_permanova,
         "pairwise_p_adjust_method": "holm" if pairwise_permanova else "",
@@ -660,6 +687,7 @@ def analyze(
                 seed=permanova_seed,
                 center=normalized_permdisp_center,
                 metric=normalized_metric,
+                correction=normalized_pcoa_correction,
                 permutation_blocks_by_site=blocks_by_site,
                 permutation_block=permutation_block,
             )
@@ -717,6 +745,7 @@ def analyze(
             seed=permanova_seed,
             center=normalized_permdisp_center,
             metric=normalized_metric,
+            correction=normalized_pcoa_correction,
             permutation_blocks_by_site=blocks_by_site,
             permutation_block=permutation_block,
         )
@@ -1130,9 +1159,15 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             "`coverage_curves.csv`, and `rarefaction.svg`)."
         )
     if pcoa_axes:
+        corr_name = str(metadata.get("pcoa_correction", "none") or "none")
+        corr_clause = (
+            f" with {corr_name.capitalize()} negative-eigenvalue correction"
+            if corr_name in {"lingoes", "cailliez"}
+            else ""
+        )
         lines.append(
             "Compositional differences among sites were summarized by principal "
-            f"coordinates analysis (PCoA) of {metric_label} dissimilarities. "
+            f"coordinates analysis (PCoA) of {metric_label} dissimilarities{corr_clause}. "
             f"The exported score table contains the first {pcoa_axes} requested "
             "axis/axes; axis proportions use the sum of positive eigenvalues."
         )
@@ -1331,6 +1366,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 f"{metadata.get('target_coverage', '')}"
             ),
             f"- PCoA axes requested: {pcoa_axes}",
+            f"- PCoA correction: {metadata.get('pcoa_correction', '')}",
             (
                 "- PERMANOVA permutations requested: "
                 f"{metadata.get('permanova_permutations', 0)}"
@@ -1505,6 +1541,7 @@ def main(argv: list[str] | None = None) -> int:
             group_permutations=args.group_permutations,
             group_metric=args.group_metric,
             pcoa_axes=args.pcoa_axes,
+            pcoa_correction=args.pcoa_correction,
             permanova_permutations=args.permanova_permutations,
             permanova_seed=args.permanova_seed,
             permdisp_permutations=args.permdisp_permutations,

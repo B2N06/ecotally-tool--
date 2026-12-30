@@ -11,7 +11,18 @@ from statistics import median
 from typing import Callable, Iterator, Mapping, Sequence
 
 from .beta import community_dissimilarity, normalize_dissimilarity_metric
-from .ordination import _distance_eigensystem
+from .ordination import (
+    _distance_eigensystem_with_correction,
+    normalize_pcoa_correction,
+)
+
+
+def _permdisp_coordinate_space(correction: str) -> str:
+    if correction == "lingoes":
+        return "lingoes_corrected_pcoa_axes"
+    if correction == "cailliez":
+        return "cailliez_corrected_pcoa_axes"
+    return "positive_pcoa_axes"
 
 
 class PermdispNotComputableError(ValueError):
@@ -330,6 +341,8 @@ class PermdispResult:
     group_summaries: tuple[tuple[str, int, float, float, float], ...]
     site_distances: tuple[tuple[str, str, float], ...]
     permutation_design: PermutationDesign
+    correction: str = "none"
+    correction_constant: float = 0.0
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -337,6 +350,8 @@ class PermdispResult:
             "metric": self.metric,
             "center": self.center,
             "coordinate_space": self.coordinate_space,
+            "correction": self.correction,
+            "correction_constant": self.correction_constant,
             "site_count": self.site_count,
             "group_count": self.group_count,
             "degrees_of_freedom_between": self.degrees_of_freedom_between,
@@ -409,6 +424,7 @@ class PairwisePermdispComparison:
     alpha: float
     center: str = "centroid"
     metric: str = "bray_curtis"
+    correction: str = "none"
 
     @property
     def status(self) -> str:
@@ -423,7 +439,11 @@ class PairwisePermdispComparison:
             "group_by": self.group_by,
             "metric": self.metric,
             "center": self.center,
-            "coordinate_space": "positive_pcoa_axes",
+            "coordinate_space": _permdisp_coordinate_space(self.correction),
+            "correction": self.correction,
+            "correction_constant": (
+                self.result.correction_constant if self.result is not None else ""
+            ),
             "group_a": self.group_a,
             "group_b": self.group_b,
             "comparison": self.comparison,
@@ -965,6 +985,7 @@ def one_way_permdisp(
     permutations: int = 999,
     seed: int | None = 0,
     center: str = "centroid",
+    correction: str = "none",
     excluded_site_count: int = 0,
     blocks: Sequence[str] | None = None,
     permutation_block: str | None = None,
@@ -976,9 +997,14 @@ def one_way_permdisp(
     normalized_center = center.lower().strip()
     if normalized_center not in {"centroid", "median"}:
         raise ValueError("PERMDISP center must be 'centroid' or 'median'")
+    normalized_correction = normalize_pcoa_correction(correction)
     if not group_by:
         raise ValueError("PERMDISP group_by must be non-empty")
-    matrix, eigenvalues, eigenvectors = _distance_eigensystem(distances)
+    matrix, eigenvalues, eigenvectors, normalized_correction, correction_constant = (
+        _distance_eigensystem_with_correction(
+            distances, correction=normalized_correction
+        )
+    )
     names = (
         tuple(str(site) for site in sites)
         if sites is not None
@@ -1071,7 +1097,7 @@ def one_way_permdisp(
         group_by=group_by,
         metric=metric,
         center=normalized_center,
-        coordinate_space="positive_pcoa_axes",
+        coordinate_space=_permdisp_coordinate_space(normalized_correction),
         site_count=len(matrix),
         group_count=len(counts),
         degrees_of_freedom_between=len(counts) - 1,
@@ -1090,6 +1116,8 @@ def one_way_permdisp(
         group_summaries=tuple(group_summaries),
         site_distances=tuple(zip(names, label_values, site_values)),
         permutation_design=permutation_design,
+        correction=normalized_correction,
+        correction_constant=correction_constant,
     )
 
 
@@ -1102,6 +1130,7 @@ def bray_curtis_permdisp(
     seed: int | None = 0,
     center: str = "centroid",
     metric: str = "bray_curtis",
+    correction: str = "none",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
 ) -> PermdispResult:
@@ -1139,6 +1168,7 @@ def bray_curtis_permdisp(
         permutations=permutations,
         seed=seed,
         center=center,
+        correction=correction,
         excluded_site_count=len(communities) - len(included),
         blocks=blocks,
         permutation_block=permutation_block,
@@ -1154,6 +1184,7 @@ def pairwise_bray_curtis_permdisp(
     seed: int | None = 0,
     center: str = "centroid",
     metric: str = "bray_curtis",
+    correction: str = "none",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
     alpha: float = 0.05,
@@ -1166,6 +1197,7 @@ def pairwise_bray_curtis_permdisp(
     if normalized_center not in {"centroid", "median"}:
         raise ValueError("pairwise PERMDISP center must be 'centroid' or 'median'")
     normalized_metric = normalize_dissimilarity_metric(metric)
+    normalized_correction = normalize_pcoa_correction(correction)
     if not group_by:
         raise ValueError("pairwise PERMDISP group_by must be non-empty")
     if not 0 < alpha <= 1:
@@ -1214,6 +1246,7 @@ def pairwise_bray_curtis_permdisp(
                 seed=seed,
                 center=normalized_center,
                 metric=normalized_metric,
+                correction=normalized_correction,
                 permutation_blocks_by_site=permutation_blocks_by_site,
                 permutation_block=permutation_block,
             )
@@ -1244,6 +1277,7 @@ def pairwise_bray_curtis_permdisp(
                 alpha=alpha,
                 center=normalized_center,
                 metric=normalized_metric,
+                correction=normalized_correction,
             )
         )
 

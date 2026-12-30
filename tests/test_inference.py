@@ -690,6 +690,33 @@ class InferenceTests(unittest.TestCase):
             self.assertAlmostEqual(row["p_value_raw"], direct.p_value, places=10)
             self.assertIn("distance_to_median", comparison.site_rows()[0])
 
+    def test_permdisp_supports_lingoes_and_cailliez_corrections(self):
+        distances = [
+            [0, 0.5, 0.75, 1, 0.66, 0.33],
+            [0.5, 0, 0.25, 0.33, 0.77, 0.61],
+            [0.75, 0.25, 0, 0.1, 0.44, 0.55],
+            [1, 0.33, 0.1, 0, 0.75, 0.88],
+            [0.66, 0.77, 0.44, 0.75, 0, 0.77],
+            [0.33, 0.61, 0.55, 0.88, 0.77, 0],
+        ]
+        labels = ["G1", "G1", "G1", "G2", "G2", "G2"]
+        for corr, space in (
+            ("lingoes", "lingoes_corrected_pcoa_axes"),
+            ("cailliez", "cailliez_corrected_pcoa_axes"),
+        ):
+            with self.subTest(correction=corr):
+                res = one_way_permdisp(
+                    distances,
+                    labels,
+                    group_by="treatment",
+                    correction=corr,
+                    permutations=99,
+                )
+                self.assertEqual(res.correction, corr)
+                self.assertEqual(res.coordinate_space, space)
+                self.assertEqual(res.negative_eigenvalue_ratio, 0.0)
+                self.assertGreater(res.correction_constant, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

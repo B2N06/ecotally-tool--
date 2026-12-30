@@ -125,6 +125,36 @@ class PrincipalCoordinatesTests(unittest.TestCase):
                 dimensions=3,
             )
 
+    def test_lingoes_and_cailliez_eliminate_negative_eigenvalues(self):
+        distances = [
+            [0.0, 1.0, 3.0],
+            [1.0, 0.0, 1.0],
+            [3.0, 1.0, 0.0],
+        ]
+        raw = principal_coordinates(distances, dimensions=2)
+        self.assertGreater(raw.negative_axis_count, 0)
+        self.assertEqual(raw.correction, "none")
+
+        lingoes = principal_coordinates(distances, dimensions=2, correction="lingoes")
+        self.assertEqual(lingoes.correction, "lingoes")
+        self.assertEqual(lingoes.negative_axis_count, 0)
+        self.assertEqual(lingoes.negative_eigenvalue_ratio, 0.0)
+        self.assertAlmostEqual(
+            lingoes.correction_constant, -min(raw.eigenvalues), places=12
+        )
+
+        cailliez = principal_coordinates(distances, dimensions=2, correction="cailliez")
+        self.assertEqual(cailliez.correction, "cailliez")
+        self.assertEqual(cailliez.negative_axis_count, 0)
+        self.assertEqual(cailliez.negative_eigenvalue_ratio, 0.0)
+        self.assertAlmostEqual(cailliez.correction_constant, 1.0, places=10)
+
+        euclid = [[0.0, 1.0, 2.0], [1.0, 0.0, 1.0], [2.0, 1.0, 0.0]]
+        self.assertEqual(
+            principal_coordinates(euclid, correction="cailliez").correction_constant,
+            0.0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
