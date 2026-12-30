@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.35.0 - 2026-12-30
+
+- Extend PCoA (`community_pcoa`), one-way & pairwise PERMANOVA, centroid &
+  spatial-median PERMDISP, Mantel, and `envfit` to support `jaccard` and
+  `sorensen` dissimilarities in addition to `bray_curtis` via `--metric` and
+  Python API `metric=` parameters; update SVG titles and manuscript Methods
+  text dynamically.
+- Upgrade the native Windows desktop UI (`desktop.py`) for daily use:
+  - Add a 5-tab results workspace: Overview & sortable site metrics table,
+    interactive equal-aspect PCoA Canvas with `envfit` arrows and hover site
+    tooltips, structured Multivariate & Environmental Inference table, detailed
+    Data Quality & Metadata Issues table, and copy-ready Manuscript Methods
+    preview with one-click clipboard copy.
+  - Add in-session Analysis History view for comparing runs across metrics or
+    PERMDISP centers, a one-click 3-habitat Research Example with bundled
+    metadata, and clickable completed step badges.
+  - Redesign Step 2 with a 2x2 white-card option grid, community distance
+    selector (`Bray-Curtis`, `Jaccard`, `Sørensen`), PERMDISP center selector
+    (`centroid`, `median`), live analysis plan preview bar, and scrollable
+    layout with fixed bottom action bar verified at 980x680 minimum size.
+  - Add Windows high-DPI awareness, vector leaf brand mark, colored status
+    indicator dot, dual horizontal/vertical scrollbars on wide tables, and
+    button hover feedback.
+
 ## 0.34.0 - 2026-12-30
 
 - Add Holm-adjusted ordination environmental vector fitting (`envfit`) onto

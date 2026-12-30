@@ -68,3 +68,20 @@ final result: passed
   area instead of being hidden in a table.
 
 final result for 0.28.0: passed
+
+## EcoTally 0.35.0 follow-up
+
+- Live visual QA inspected all six desktop screens (Step 1 Import, Step 2
+  Analysis, Step 3 Overview, PCoA Canvas with `envfit` vector and tooltip,
+  Inference table, and Methods tab) at 1240 × 820 under Windows DPI awareness,
+  plus automated geometry assertions at the 980 × 680 minimum viewport.
+- Caught and resolved seven visual defects during live screenshot inspection:
+  replaced tall stacked option rows with a 2×2 white-card grid (`Card.TCheckbutton`)
+  so metadata, metric, and PERMDISP-center controls fit without scrolling;
+  moved long inference prose from the Overview tab to the Inference tab so the
+  sortable site table stays fully visible; fixed PCoA Canvas bottom clipping
+  and left-axis (`PCoA 2`) label overlap (`left = 124`); removed narrow fixed
+  button widths that clipped Chinese labels; wrapped sidebar status text; and
+  repositioned PCoA hover tooltips away from canvas edges.
+
+final result for 0.35.0: passed

@@ -1,16 +1,17 @@
-# EcoTally 0.34.0
+# EcoTally 0.35.0
 
-EcoTally 0.34.0 adds Holm-adjusted PCoA environmental vector fitting (`envfit`)
-with `sqrt(R²)`-scaled SVG arrow overlays, adds spatial-median PERMDISP
-(`--permdisp-center median`) alongside centroid PERMDISP for omnibus and
-pairwise dispersion diagnostics, hardens numerical/I/O/Markdown/desktop edge
-cases (including large-sample rarefaction overflow protection), and speeds up
-permutation loops.
+EcoTally 0.35.0 extends multivariate ordination and inference (PCoA, PERMANOVA,
+centroid/spatial-median PERMDISP, Mantel, and `envfit`) to Jaccard and Sørensen
+dissimilarities alongside Bray-Curtis, and delivers a major upgrade to the
+offline Windows desktop UI with a 5-tab results workspace, interactive PCoA +
+`envfit` canvas with site hover tooltips, sortable site tables, one-click
+Methods clipboard copy, metric/center selectors, a bundled 3-habitat research
+example, and in-session history.
 
 ## Windows download
 
 Download `EcoTally.exe` for the single-file desktop app, or
-`EcoTally-Windows-x64-v0.34.0.zip` for the app together with Chinese and
+`EcoTally-Windows-x64-v0.35.0.zip` for the app together with Chinese and
 English instructions, methods, validation notes, citation metadata, and
 example data. The files are not Authenticode-signed, so Windows SmartScreen may
 show “unknown publisher.” Verify the matching `.sha256` asset instead of
@@ -21,13 +22,15 @@ disabling Windows security.
 - Import CSV or TSV community data and preview it before analysis.
 - Choose ecological questions using plain-language options.
 - Review student-friendly conclusions alongside the underlying metrics.
-- Review a plain-language PCoA summary on the results page.
-- Review Holm-adjusted pairwise group conclusions after the omnibus test.
-- Review Holm-adjusted pairwise dispersion cautions beside those conclusions.
-- Select an environmental-gradient field and review a cautious Mantel summary.
-- Export JSON reports or complete reproducible analysis bundles containing
-  `methods.md`, exact analysis tables, and an ordination SVG.
-- Load a built-in example to learn the workflow safely.
+- Explore results across five tabs: sortable site metrics, interactive PCoA +
+  `envfit` canvas with hover tooltips, structured group/environment inference
+  table, detailed data-quality issues, and one-click copyable `methods.md`.
+- Compare multiple runs inside the session via Analysis History and switch
+  between Bray-Curtis, Jaccard, and Sørensen metrics or centroid/spatial-median
+  PERMDISP.
+- Export Markdown, JSON, or complete reproducible analysis bundles containing
+  `methods.md`, exact analysis tables, checksum manifest, and an ordination SVG.
+- Load a built-in 3-habitat research example with metadata in one click.
 
 ## Included analyses
 

@@ -4,7 +4,7 @@ EcoTally evolves through small, tested releases. The next milestones are:
 
 - richer temporal and repeated-measures summaries beyond restricted label shuffling;
 - explicitly named negative-axis corrections (such as Lingoes/Cailliez) for PCoA and PERMDISP;
-- planned contrasts and additional distance metrics beyond Bray-Curtis;
+- planned contrasts and phylogenetic/weighted distance metrics beyond Bray-Curtis, Jaccard, and Sørensen;
 - coverage-based rarefaction/extrapolation for Hill diversity;
 - constrained ordination (db-RDA/CCA) and spatial distance-decay analysis beyond Mantel and `envfit`;
 - confidence intervals for group effects;

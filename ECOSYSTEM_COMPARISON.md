@@ -17,6 +17,19 @@ traceable.
 | [QIIME 2 diversity](https://library.qiime2.org/plugins/qiime2/q2-diversity/overview) | Metadata-driven pipelines, many ecological and phylogenetic distances, rarefaction, PCoA, Mantel, PERMANOVA, PERMDISP, and pairwise group tests | Retain metadata-first group analysis and self-describing artifacts; plan adjusted pairwise tests and more distances without copying a plugin-heavy workflow |
 | [iNEXT](https://github.com/JohnsonHsieh/iNEXT) | Sample-size- and coverage-based rarefaction/extrapolation for Hill numbers q = 0, 1, and 2 with bootstrap intervals | Preserve exact observed-sample rarefaction; add coverage-based standardization and clearly labeled extrapolation in a later validated release |
 
+## Improvement delivered in 0.35.0
+
+Multivariate analyses (`community_pcoa`, one-way and pairwise PERMANOVA,
+centroid and spatial-median PERMDISP, Mantel, and `envfit`) now accept
+`jaccard` and `sorensen` dissimilarities in addition to `bray_curtis` via
+`--metric`, allowing abundance-weighted and incidence-based comparisons within
+the same reproducible workflow. The offline Windows desktop app now provides a
+5-tab results workspace with an interactive equal-aspect PCoA + `envfit` canvas
+(with site hover tooltips), sortable site tables, structured inference and data
+quality views, one-click clipboard copy of manuscript Methods text, metric and
+PERMDISP-center controls, a full 3-habitat built-in research example, and
+in-session analysis history.
+
 ## Improvement delivered in 0.34.0
 
 EcoTally now closes two high-priority gaps identified from `vegan`:

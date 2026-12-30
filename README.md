@@ -64,7 +64,11 @@ continuous numeric metadata linearly onto Bray-Curtis PCoA scores with
 Holm-adjusted permutation p-values and `sqrt(R²)`-scaled arrows overlaid on
 `ordination.svg`. PERMDISP supports both centroid (default) and spatial-median
 (`--permdisp-center median`) group centers for omnibus and pairwise dispersion
-diagnostics.
+diagnostics. PCoA, PERMANOVA, PERMDISP, Mantel, and `envfit` all support
+`--metric {bray_curtis,jaccard,sorensen}` (default: `bray_curtis`). The native
+Windows desktop app provides a five-tab results workspace with an interactive
+PCoA + `envfit` canvas, sortable site metrics, structured inference and quality
+tables, one-click Methods copy, and in-session analysis history.
 
 ## Windows desktop app
 
