@@ -7,6 +7,9 @@ from ecotally.desktop import (
     COLORS,
     EcoTallyDesktop,
     analysis_options,
+    analysis_plan_summary,
+    build_inference_table_rows,
+    compute_pcoa_canvas_geometry,
     group_inference_summary_text,
     metric_guide_text,
     ordination_summary_text,
@@ -259,6 +262,207 @@ class DesktopLogicTests(unittest.TestCase):
         app.show_results.assert_not_called()
         app._analysis_failed("stale error", run_id=1)
         app.status_text.set.assert_not_called()
+
+    def test_analysis_options_supports_metric_and_spatial_median_center(self):
+        options = analysis_options(
+            sampling=False,
+            uncertainty=False,
+            hill_profile=False,
+            traits_path=None,
+            metadata_path="sites.csv",
+            group_by="habitat",
+            metric="jaccard",
+            permdisp_center="median",
+        )
+        self.assertEqual(options["metric"], "jaccard")
+        self.assertEqual(options["permdisp_center"], "median")
+        with self.assertRaises(ValueError):
+            analysis_options(
+                sampling=False,
+                uncertainty=False,
+                hill_profile=False,
+                traits_path=None,
+                permdisp_center="invalid",
+            )
+
+    def test_analysis_plan_summary_flags_conflicts_and_lists_methods(self):
+        text, warn = analysis_plan_summary(
+            sampling=True,
+            uncertainty=False,
+            hill_profile=True,
+            has_traits=False,
+            has_metadata=True,
+            group_by="habitat",
+            permutation_block="transect",
+            environment_field="elevation_m",
+            metric="sorensen",
+            permdisp_center="median",
+        )
+        self.assertFalse(warn)
+        self.assertIn("Sørensen PCoA", text)
+        self.assertIn("空间中位数 PERMDISP", text)
+        self.assertIn("区组 transect", text)
+        self.assertIn("envfit（elevation_m）", text)
+
+        conflict_text, conflict = analysis_plan_summary(
+            sampling=False,
+            uncertainty=False,
+            hill_profile=False,
+            has_traits=False,
+            has_metadata=True,
+            group_by="habitat",
+            permutation_block="habitat",
+            environment_field="",
+        )
+        self.assertTrue(conflict)
+        self.assertIn("不能重复", conflict_text)
+
+    def test_inference_table_rows_and_pcoa_canvas_geometry(self):
+        report = {
+            "sites": [
+                {"site": "s1", "richness": 3, "shannon": 1.0},
+                {"site": "s2", "richness": 4, "shannon": 1.2},
+            ],
+            "ordination": [
+                {"site": "s1", "pcoa1": -0.4, "pcoa2": 0.1, "group_by": "h", "group": "A"},
+                {"site": "s2", "pcoa1": 0.4, "pcoa2": -0.1, "group_by": "h", "group": "B"},
+            ],
+            "ordination_axes": [
+                {"proportion_explained": 0.75},
+                {"proportion_explained": 0.25},
+            ],
+            "ordination_diagnostics": [
+                {"metric": "jaccard", "negative_eigenvalue_ratio": 0.02, "substantial_negative_eigenvalues": True}
+            ],
+            "permanova": [
+                {
+                    "group_by": "h",
+                    "pseudo_f": 5.0,
+                    "r_squared": 0.6,
+                    "p_value": 0.02,
+                    "permutation_scheme": "within_blocks",
+                    "permutation_block": "t",
+                    "permutations_evaluated": 8,
+                    "permutation_mode": "exact",
+                }
+            ],
+            "permdisp": [
+                {
+                    "group_by": "h",
+                    "center": "median",
+                    "f_value": 1.1,
+                    "p_value": 0.5,
+                    "permutation_scheme": "within_blocks",
+                    "permutation_block": "t",
+                    "permutations_evaluated": 8,
+                    "permutation_mode": "exact",
+                }
+            ],
+            "envfit": [
+                {
+                    "environment_field": "elev",
+                    "status": "ok",
+                    "r_squared": 0.9,
+                    "p_value_raw": 0.02,
+                    "p_value_adjusted": 0.02,
+                    "significant_adjusted": True,
+                    "pcoa1_arrow": 0.85,
+                    "pcoa2_arrow": 0.42,
+                    "permutations_evaluated": 8,
+                    "permutation_mode": "exact",
+                }
+            ],
+        }
+        rows = build_inference_table_rows(report)
+        self.assertEqual(len(rows), 3)
+        self.assertIn("空间中位数", rows[1][0])
+        self.assertEqual(rows[2][0], "环境向量 (envfit)")
+
+        geom = compute_pcoa_canvas_geometry(report, 760, 420)
+        self.assertIsNotNone(geom)
+        self.assertEqual(geom["metric_label"], "Jaccard")
+        self.assertEqual(len(geom["points"]), 2)
+        self.assertEqual(len(geom["vectors"]), 1)
+        self.assertTrue(geom["substantial_negative"])
+
+    def test_live_tk_workflow_geometry_at_minimum_size(self):
+        from tkinter import TclError, Tk
+
+        try:
+            root = Tk()
+        except TclError:
+            self.skipTest("Tk display unavailable in this environment")
+        root.withdraw()
+        try:
+            app = EcoTallyDesktop(root)
+            root.geometry("980x680")
+            root.update_idletasks()
+
+            # Step 1: Load built-in 3-habitat research example.
+            app.load_research_example()
+            root.update_idletasks()
+            btn_bottom = (
+                app.continue_button.winfo_rooty()
+                - root.winfo_rooty()
+                + app.continue_button.winfo_height()
+            )
+            self.assertLessEqual(btn_bottom, 680)
+            self.assertEqual(app.group_field.get(), "habitat")
+            self.assertEqual(app.block_field.get(), "transect")
+            self.assertEqual(app.environment_field.get(), "elevation_m")
+
+            # Step 2: Check analysis screen & start button visibility at 980x680.
+            app.validate_and_continue()
+            root.update_idletasks()
+            start_bottom = (
+                app.start_button.winfo_rooty()
+                - root.winfo_rooty()
+                + app.start_button.winfo_height()
+            )
+            self.assertLessEqual(start_bottom, 680)
+
+            # Step 3: Run analysis synchronously via CLI helper and verify 5 tabs + PCoA.
+            from ecotally.cli import analyze
+
+            options = analysis_options(
+                sampling=True,
+                uncertainty=False,
+                hill_profile=True,
+                traits_path=None,
+                metadata_path=app.metadata_path,
+                group_by=app.group_field.get(),
+                permutation_block=app.block_field.get(),
+                environment_field=app.environment_field.get(),
+                metric="bray_curtis",
+                permdisp_center="median",
+            )
+            report = analyze(app.source_path, **options)
+            app._analysis_complete(report)
+            root.update_idletasks()
+            self.assertEqual(app.results_notebook.index("end"), 5)
+            export_bottom = (
+                app.export_bundle_button.winfo_rooty()
+                - root.winfo_rooty()
+                + app.export_bundle_button.winfo_height()
+            )
+            self.assertLessEqual(export_bottom, 680)
+            self.assertEqual(len(app.history), 1)
+
+            # Switch to PCoA tab, verify points & hover tooltip lifecycle.
+            app.results_notebook.select(1)
+            root.update_idletasks()
+            self.assertEqual(len(app._pcoa_points), 9)
+            first_pt = app._pcoa_points[0]
+            app._on_pcoa_hover(Mock(x=first_pt["x"], y=first_pt["y"]))
+            self.assertEqual(len(app._pcoa_tooltip_items), 3)
+            app._clear_pcoa_tooltip()
+            self.assertEqual(app._pcoa_tooltip_items, [])
+
+            # History view renders cleanly.
+            app.show_history()
+            root.update_idletasks()
+        finally:
+            root.destroy()
 
 
 if __name__ == "__main__":
