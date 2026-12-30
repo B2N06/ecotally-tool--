@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ecotally import __version__
 from ecotally.cli import (
+    analyze,
     main,
     render_markdown,
     render_matrix,
@@ -791,6 +792,55 @@ class IoAndCliTests(unittest.TestCase):
         self.assertIn("Anderson, M. J. (2001)", text)
         self.assertIn("Anderson, M. J. (2006)", text)
         self.assertIn("a" * 64, text)
+
+    def test_markdown_table_preserves_columns_when_first_site_is_empty(self):
+        observations = self.write_csv(
+            [
+                {"site": "a_empty", "species": "oak", "abundance": "0"},
+                {"site": "b_full", "species": "oak", "abundance": "6"},
+                {"site": "b_full", "species": "fern", "abundance": "4"},
+            ]
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main([str(observations), "--format", "markdown"])
+        self.assertEqual(code, 0)
+        markdown = output.getvalue()
+        self.assertIn("| site | status | total_abundance | richness | shannon |", markdown)
+        self.assertIn("b_full", markdown)
+
+    def test_continuous_abundances_with_integer_site_total_do_not_crash(self):
+        observations = self.write_csv(
+            [
+                {"site": "s1", "species": "oak", "abundance": "1.5"},
+                {"site": "s1", "species": "fern", "abundance": "1.5"},
+                {"site": "s2", "species": "oak", "abundance": "2.5"},
+                {"site": "s2", "species": "fern", "abundance": "0.5"},
+            ]
+        )
+        report = analyze(observations)
+        self.assertEqual(len(report["sites"]), 2)
+        self.assertNotIn("standardized_sample_size", report["dataset"][0])
+
+    def test_duplicate_columns_and_non_finite_traits_are_rejected(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        duplicate_wide = root / "dup_wide.csv"
+        duplicate_wide.write_text("site,oak,oak\ns1,1,2\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate CSV column"):
+            read_communities_csv(duplicate_wide)
+
+        nan_traits = root / "nan_traits.csv"
+        nan_traits.write_text("species,height\noak,nan\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "must be finite"):
+            read_traits_csv(nan_traits)
+
+        trailing_blank = root / "blank_line.csv"
+        trailing_blank.write_text(
+            "site,species,abundance\ns1,oak,4\n\n   ,  , \n", encoding="utf-8"
+        )
+        self.assertEqual(read_communities_csv(trailing_blank), {"s1": {"oak": 4.0}})
 
 
 if __name__ == "__main__":

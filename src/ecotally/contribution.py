@@ -78,19 +78,18 @@ def lcbd_significance(
 
     if permutations < 10:
         raise ValueError("permutations must be at least 10")
-    non_empty = {
-        site: {species: float(value) for species, value in community.items()}
-        for site, community in communities.items()
-        if sum(float(value) for value in community.values()) > 0
-    }
+    non_empty: dict[str, dict[str, float]] = {}
+    for site, community in communities.items():
+        cleaned: dict[str, float] = {}
+        for species, abundance in community.items():
+            value = float(abundance)
+            if value < 0 or not isfinite(value):
+                raise ValueError("abundances must be finite and non-negative")
+            cleaned[species] = value
+        if sum(cleaned.values()) > 0:
+            non_empty[site] = cleaned
     if not non_empty:
         raise ValueError("at least one non-empty site is required")
-    if any(
-        value < 0 or not isfinite(value)
-        for community in non_empty.values()
-        for value in community.values()
-    ):
-        raise ValueError("abundances must be finite and non-negative")
     sites = sorted(non_empty)
     species = sorted(
         {
@@ -107,33 +106,42 @@ def lcbd_significance(
             [sqrt(non_empty[site].get(name, 0.0) / total) for name in species]
         )
 
-    def contributions(values: list[list[float]]) -> list[float]:
-        means = [
-            sum(row[index] for row in values) / len(values)
-            for index in range(len(species))
+    site_count = len(sites)
+    species_count = len(species)
+    column_means = [
+        sum(row[index] for row in matrix) / site_count
+        for index in range(species_count)
+    ]
+    # Permuting entries within a species column preserves that column's mean
+    # and the dataset's total sum of squares, so per-cell squared deviations
+    # can be precomputed once and shuffled directly.
+    squared_columns = [
+        [
+            (matrix[row_index][column] - column_means[column]) ** 2
+            for row_index in range(site_count)
         ]
-        row_ss = [
-            sum(
-                (row[index] - means[index]) ** 2
-                for index in range(len(species))
-            )
-            for row in values
-        ]
-        total_ss = sum(row_ss)
-        return [value / total_ss if total_ss > 0 else 0.0 for value in row_ss]
-
-    observed = contributions(matrix)
-    exceedances = [0] * len(sites)
+        for column in range(species_count)
+    ]
+    observed_ss = [
+        sum(squared_columns[column][row_index] for column in range(species_count))
+        for row_index in range(site_count)
+    ]
+    total_ss = sum(observed_ss)
+    observed = [
+        value / total_ss if total_ss > 0 else 0.0 for value in observed_ss
+    ]
+    exceedances = [0] * site_count
     rng = random.Random(seed)
     for _ in range(permutations):
-        permuted = [[0.0] * len(species) for _ in sites]
-        for column in range(len(species)):
-            values = [row[column] for row in matrix]
-            rng.shuffle(values)
-            for row_index, value in enumerate(values):
-                permuted[row_index][column] = value
-        for index, value in enumerate(contributions(permuted)):
-            if value + 1e-12 >= observed[index]:
+        permuted_ss = [0.0] * site_count
+        for column_values in squared_columns:
+            shuffled = column_values.copy()
+            rng.shuffle(shuffled)
+            for row_index, value in enumerate(shuffled):
+                permuted_ss[row_index] += value
+        for index, value in enumerate(permuted_ss):
+            lcbd_value = value / total_ss if total_ss > 0 else 0.0
+            if lcbd_value + 1e-12 >= observed[index]:
                 exceedances[index] += 1
     return [
         {

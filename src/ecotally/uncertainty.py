@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from itertools import accumulate
 from math import isfinite
 from typing import Iterable
 
@@ -40,17 +41,16 @@ def bootstrap_diversity(
     if not 0 < confidence < 1:
         raise ValueError("confidence must be between 0 and 1")
 
-    population = [
-        species_index
-        for species_index, count in enumerate(counts)
-        for _ in range(count)
-    ]
+    species_indices = list(range(len(counts)))
+    cumulative_weights = list(accumulate(counts))
     rng = random.Random(seed)
     metrics = ("richness", "shannon", "simpson", "pielou_evenness")
     samples: dict[str, list[float]] = {metric: [] for metric in metrics}
     for _ in range(replicates):
         replicate_counts = [0] * len(counts)
-        for species_index in rng.choices(population, k=total):
+        for species_index in rng.choices(
+            species_indices, cum_weights=cumulative_weights, k=total
+        ):
             replicate_counts[species_index] += 1
         result = calculate_diversity(replicate_counts)
         for metric in metrics:

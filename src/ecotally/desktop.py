@@ -358,6 +358,7 @@ class EcoTallyDesktop:
         self.report: dict[str, list[dict[str, object]]] | None = None
         self.step = 1
         self.analysis_running = False
+        self._analysis_run_id = 0
 
         self.include_sampling = BooleanVar(value=True)
         self.include_uncertainty = BooleanVar(value=False)
@@ -685,6 +686,7 @@ class EcoTallyDesktop:
             messagebox.showerror("无法读取文件", str(exc))
             return
         self.source_path = path
+        self.report = None
         self.file_text.set(
             f"{path.name}  ·  {path.stat().st_size / 1024:.1f} KB  ·  已选择"
         )
@@ -825,6 +827,12 @@ class EcoTallyDesktop:
         ).pack(side=LEFT, fill=X, expand=True)
         self._button(
             trait_row,
+            "清除",
+            self.clear_traits,
+            width=6,
+        ).pack(side=RIGHT, padx=(0, 8), pady=7)
+        self._button(
+            trait_row,
             "选择性状表",
             self.choose_traits,
             width=12,
@@ -844,6 +852,12 @@ class EcoTallyDesktop:
             padx=14,
             pady=8,
         ).pack(side=LEFT, fill=X, expand=True)
+        self._button(
+            metadata_top,
+            "清除",
+            self.clear_metadata,
+            width=6,
+        ).pack(side=RIGHT, padx=(0, 8), pady=5)
         self._button(
             metadata_top,
             "选择样地信息表",
@@ -915,6 +929,24 @@ class EcoTallyDesktop:
             self.traits_path = Path(filename)
             self.trait_text.set(f"性状表：{self.traits_path.name}")
             self.include_functional.set(True)
+
+    def clear_traits(self) -> None:
+        self.traits_path = None
+        self.include_functional.set(False)
+        if hasattr(self, "trait_text"):
+            self.trait_text.set("可选：尚未选择物种性状表")
+
+    def clear_metadata(self) -> None:
+        self.metadata_path = None
+        self.metadata_fields = ()
+        self.group_field.set("")
+        self.block_field.set("")
+        self.environment_field.set("")
+        self.metadata_text.set("可选：尚未选择样地信息表")
+        for combo_name in ("group_combo", "block_combo", "environment_combo"):
+            combo = getattr(self, combo_name, None)
+            if combo is not None and combo.winfo_exists():
+                combo.configure(values=(), state="disabled")
 
     def choose_metadata(self) -> None:
         filename = filedialog.askopenfilename(
@@ -990,6 +1022,9 @@ class EcoTallyDesktop:
             )
             return
         self.analysis_running = True
+        self._analysis_run_id = getattr(self, "_analysis_run_id", 0) + 1
+        run_id = self._analysis_run_id
+        source_path = self.source_path
         self.status_text.set("正在分析…")
         self.root.configure(cursor="watch")
         self.start_button.configure(
@@ -1011,21 +1046,40 @@ class EcoTallyDesktop:
 
         def worker() -> None:
             try:
-                report = analyze(self.source_path, **options)
+                report = analyze(source_path, **options)
             except (OSError, ValueError) as exc:
-                self._schedule_analysis_failure(str(exc))
+                self._schedule_analysis_failure(str(exc), run_id=run_id)
                 return
-            self.root.after(0, lambda: self._analysis_complete(report))
+            self.root.after(
+                0,
+                lambda frozen_report=report, frozen_run=run_id: self._analysis_complete(
+                    frozen_report, run_id=frozen_run
+                ),
+            )
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _schedule_analysis_failure(self, message: str) -> None:
+    def _schedule_analysis_failure(
+        self, message: str, *, run_id: int | None = None
+    ) -> None:
+        if run_id is None:
+            self.root.after(
+                0,
+                lambda frozen_message=message: self._analysis_failed(frozen_message),
+            )
+            return
         self.root.after(
             0,
-            lambda frozen_message=message: self._analysis_failed(frozen_message),
+            lambda frozen_message=message, frozen_run=run_id: self._analysis_failed(
+                frozen_message, run_id=frozen_run
+            ),
         )
 
-    def _analysis_failed(self, message: str) -> None:
+    def _analysis_failed(
+        self, message: str, *, run_id: int | None = None
+    ) -> None:
+        if run_id is not None and run_id != getattr(self, "_analysis_run_id", 0):
+            return
         self.analysis_running = False
         self.root.configure(cursor="")
         self.status_text.set("分析失败")
@@ -1037,7 +1091,14 @@ class EcoTallyDesktop:
             )
         messagebox.showerror("分析未完成", message)
 
-    def _analysis_complete(self, report: dict[str, list[dict[str, object]]]) -> None:
+    def _analysis_complete(
+        self,
+        report: dict[str, list[dict[str, object]]],
+        *,
+        run_id: int | None = None,
+    ) -> None:
+        if run_id is not None and run_id != getattr(self, "_analysis_run_id", 0):
+            return
         self.analysis_running = False
         self.root.configure(cursor="")
         self.report = report
@@ -1173,6 +1234,8 @@ class EcoTallyDesktop:
         )
         table_frame.pack(fill=BOTH, expand=True)
         table = ttk.Treeview(table_frame, columns=columns, show="headings", height=3)
+        scroll = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
+        table.configure(yscrollcommand=scroll.set)
         labels = {
             "site": "样方",
             "richness": "丰富度",
@@ -1198,7 +1261,8 @@ class EcoTallyDesktop:
                 ],
                 tags=("even" if index % 2 == 0 else "odd",),
             )
-        table.pack(fill=BOTH, expand=True)
+        table.pack(side=LEFT, fill=BOTH, expand=True)
+        scroll.pack(side=RIGHT, fill=Y)
 
     @staticmethod
     def _number(value: object) -> str:
@@ -1215,7 +1279,13 @@ class EcoTallyDesktop:
         )
         if not filename:
             return
-        Path(filename).write_text(render(self.report, output_format), encoding="utf-8")
+        try:
+            Path(filename).write_text(
+                render(self.report, output_format), encoding="utf-8"
+            )
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("导出失败", str(exc))
+            return
         self.status_text.set(f"已保存 {Path(filename).name}")
         messagebox.showinfo("导出完成", f"结果已保存到：\n{filename}")
 
@@ -1226,7 +1296,11 @@ class EcoTallyDesktop:
         if not directory:
             return
         output = Path(directory) / "EcoTally-analysis"
-        files = write_bundle(self.report, output)
+        try:
+            files = write_bundle(self.report, output)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("导出失败", str(exc))
+            return
         self.status_text.set("完整报告已导出")
         messagebox.showinfo(
             "导出完成",
@@ -1287,6 +1361,9 @@ class EcoTallyDesktop:
         ).pack(fill=BOTH, expand=True, padx=58, pady=20)
 
     def reset(self) -> None:
+        self._analysis_run_id = getattr(self, "_analysis_run_id", 0) + 1
+        self.analysis_running = False
+        self.root.configure(cursor="")
         self.source_path = None
         self.traits_path = None
         self.metadata_path = None

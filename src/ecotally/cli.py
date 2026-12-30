@@ -370,18 +370,23 @@ def analyze(
         ordination_axes = result.axis_rows()
         ordination_diagnostics = [result.diagnostic_row(metric="bray_curtis")]
     dataset = summarize_dataset(communities).to_dict()
-    positive_totals = [
-        sum(community.values())
+    non_empty_communities = [
+        community
         for community in communities.values()
         if sum(community.values()) > 0
     ]
-    if positive_totals and all(total.is_integer() for total in positive_totals):
-        standardized_size = int(min(positive_totals))
+    if non_empty_communities and all(
+        float(value).is_integer()
+        for community in non_empty_communities
+        for value in community.values()
+    ):
+        standardized_size = int(
+            min(sum(community.values()) for community in non_empty_communities)
+        )
         dataset["standardized_sample_size"] = standardized_size
         standardized = [
             expected_richness(community.values(), standardized_size)
-            for community in communities.values()
-            if sum(community.values()) > 0
+            for community in non_empty_communities
         ]
         dataset["mean_standardized_richness"] = sum(standardized) / len(standardized)
     metadata: dict[str, object] = {
@@ -769,13 +774,14 @@ def render_matrix(report: dict[str, list[dict[str, object]]], metric: str) -> st
 
 
 def _display(value: object) -> str:
-    return f"{value:.4f}" if isinstance(value, float) else str(value)
+    text = f"{value:.4f}" if isinstance(value, float) else str(value)
+    return text.replace("|", "\\|").replace("\r\n", " ").replace("\n", " ")
 
 
 def _markdown_table(rows: list[dict[str, object]]) -> str:
     if not rows:
         return "_No comparisons available._\n"
-    columns = list(rows[0])
+    columns = list(dict.fromkeys(key for row in rows for key in row))
     lines = [
         "| " + " | ".join(columns) + " |",
         "| " + " | ".join("---" for _ in columns) + " |",

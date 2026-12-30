@@ -508,28 +508,24 @@ class PairwisePermdispComparison:
         )
 
 
-def _permanova_components(
-    distances: Sequence[Sequence[float]],
+def _permanova_components_from_squared(
+    squared_distances: Sequence[Sequence[float]],
+    total: float,
     labels: Sequence[str],
 ) -> tuple[float, float, float, float]:
     size = len(labels)
-    groups = sorted(set(labels))
-    total = (
-        sum(
-            distances[first][second] ** 2
-            for first in range(size - 1)
-            for second in range(first + 1, size)
-        )
-        / size
-    )
+    grouped: dict[str, list[int]] = {}
+    for index, label in enumerate(labels):
+        grouped.setdefault(label, []).append(index)
     within = 0.0
-    for group in groups:
-        indices = [index for index, label in enumerate(labels) if label == group]
-        within += sum(
-            distances[first][second] ** 2
-            for offset, first in enumerate(indices[:-1])
-            for second in indices[offset + 1 :]
-        ) / len(indices)
+    for indices in grouped.values():
+        count = len(indices)
+        group_sum = 0.0
+        for offset in range(count - 1):
+            row = squared_distances[indices[offset]]
+            for second in indices[offset + 1 :]:
+                group_sum += row[second]
+        within += group_sum / count
     between = total - within
     tolerance = max(total, 1e-300) * 1e-12
     if abs(between) <= tolerance:
@@ -537,8 +533,25 @@ def _permanova_components(
     if within <= tolerance:
         pseudo_f = float("inf") if between > tolerance else 0.0
     else:
-        pseudo_f = (between / (len(groups) - 1)) / (within / (size - len(groups)))
+        pseudo_f = (between / (len(grouped) - 1)) / (within / (size - len(grouped)))
     return total, within, between, pseudo_f
+
+
+def _permanova_components(
+    distances: Sequence[Sequence[float]],
+    labels: Sequence[str],
+) -> tuple[float, float, float, float]:
+    size = len(labels)
+    squared_distances = [[value * value for value in row] for row in distances]
+    total = (
+        sum(
+            squared_distances[first][second]
+            for first in range(size - 1)
+            for second in range(first + 1, size)
+        )
+        / size
+    )
+    return _permanova_components_from_squared(squared_distances, total, labels)
 
 
 def _unique_labelings(labels: Sequence[str]) -> Iterator[tuple[str, ...]]:
@@ -737,6 +750,51 @@ def _blocks_for_sites(
     return [str(blocks_by_site[site]) for site in sites]
 
 
+def _positive_pcoa_scores(
+    eigenvalues: Sequence[float],
+    eigenvectors: Sequence[Sequence[float]],
+    site_count: int,
+) -> list[list[float]]:
+    axes = [index for index, value in enumerate(eigenvalues) if value > 0]
+    scales = [sqrt(eigenvalues[axis]) for axis in axes]
+    return [
+        [
+            eigenvectors[site][axis] * scale
+            for axis, scale in zip(axes, scales)
+        ]
+        for site in range(site_count)
+    ]
+
+
+def _distances_to_centroids_from_scores(
+    scores: Sequence[Sequence[float]],
+    labels: Sequence[str],
+) -> list[float]:
+    """Return Euclidean distances to group centroids in precomputed coordinates."""
+
+    axis_count = len(scores[0]) if scores else 0
+    indices_by_group: dict[str, list[int]] = {}
+    for index, label in enumerate(labels):
+        indices_by_group.setdefault(label, []).append(index)
+    centroids = {
+        group: [
+            sum(scores[index][axis] for index in indices) / len(indices)
+            for axis in range(axis_count)
+        ]
+        for group, indices in indices_by_group.items()
+    }
+    distances: list[float] = []
+    for site, label in enumerate(labels):
+        point = scores[site]
+        center = centroids[label]
+        squared_distance = 0.0
+        for axis in range(axis_count):
+            residual = point[axis] - center[axis]
+            squared_distance += residual * residual
+        distances.append(sqrt(squared_distance))
+    return distances
+
+
 def _distances_to_centroids(
     eigenvalues: Sequence[float],
     eigenvectors: Sequence[Sequence[float]],
@@ -744,54 +802,27 @@ def _distances_to_centroids(
 ) -> list[float]:
     """Return Euclidean distances to centroids on positive PCoA axes."""
 
-    axes = [index for index, value in enumerate(eigenvalues) if value > 0]
-    scores = [
-        [eigenvectors[site][axis] * sqrt(eigenvalues[axis]) for axis in axes]
-        for site in range(len(labels))
-    ]
-    groups = sorted(set(labels))
-    indices_by_group = {
-        group: [index for index, label in enumerate(labels) if label == group]
-        for group in groups
-    }
-    centroids = {
-        group: [
-            sum(scores[index][axis] for index in indices) / len(indices)
-            for axis in range(len(axes))
-        ]
-        for group, indices in indices_by_group.items()
-    }
-    distances: list[float] = []
-    for site, label in enumerate(labels):
-        squared_distance = 0.0
-        for score_axis in range(len(axes)):
-            residual = scores[site][score_axis] - centroids[label][score_axis]
-            squared_distance += residual * residual
-        distances.append(sqrt(squared_distance))
-    return distances
+    scores = _positive_pcoa_scores(eigenvalues, eigenvectors, len(labels))
+    return _distances_to_centroids_from_scores(scores, labels)
 
 
-def _dispersion_components(
-    eigenvalues: Sequence[float],
-    eigenvectors: Sequence[Sequence[float]],
+def _dispersion_components_from_scores(
+    scores: Sequence[Sequence[float]],
     labels: Sequence[str],
 ) -> tuple[float, float, float, float, list[float]]:
-    distances = _distances_to_centroids(
-        eigenvalues,
-        eigenvectors,
-        labels,
-    )
-    groups = sorted(set(labels))
+    distances = _distances_to_centroids_from_scores(scores, labels)
+    group_totals: dict[str, float] = {}
+    group_counts: dict[str, int] = {}
+    for distance, label in zip(distances, labels):
+        group_totals[label] = group_totals.get(label, 0.0) + distance
+        group_counts[label] = group_counts.get(label, 0) + 1
     group_means = {
-        group: sum(
-            distance for distance, label in zip(distances, labels) if label == group
-        )
-        / labels.count(group)
-        for group in groups
+        group: group_totals[group] / count for group, count in group_counts.items()
     }
     grand_mean = sum(distances) / len(distances)
     between = sum(
-        labels.count(group) * (group_means[group] - grand_mean) ** 2 for group in groups
+        count * (group_means[group] - grand_mean) ** 2
+        for group, count in group_counts.items()
     )
     within = sum(
         (distance - group_means[label]) ** 2
@@ -804,8 +835,19 @@ def _dispersion_components(
     if within <= tolerance:
         f_value = float("inf") if between > tolerance else 0.0
     else:
-        f_value = (between / (len(groups) - 1)) / (within / (len(labels) - len(groups)))
+        f_value = (between / (len(group_counts) - 1)) / (
+            within / (len(labels) - len(group_counts))
+        )
     return total, within, between, f_value, distances
+
+
+def _dispersion_components(
+    eigenvalues: Sequence[float],
+    eigenvectors: Sequence[Sequence[float]],
+    labels: Sequence[str],
+) -> tuple[float, float, float, float, list[float]]:
+    scores = _positive_pcoa_scores(eigenvalues, eigenvectors, len(labels))
+    return _dispersion_components_from_scores(scores, labels)
 
 
 def one_way_permdisp(
@@ -859,8 +901,9 @@ def one_way_permdisp(
         block_field=permutation_block,
     )
 
-    total, within, between, observed, site_values = _dispersion_components(
-        eigenvalues, eigenvectors, label_values
+    scores = _positive_pcoa_scores(eigenvalues, eigenvectors, len(label_values))
+    total, within, between, observed, site_values = _dispersion_components_from_scores(
+        scores, label_values
     )
     distance_scale = max((abs(value) for value in site_values), default=0.0)
     distance_spread = max(site_values) - min(site_values)
@@ -876,9 +919,8 @@ def one_way_permdisp(
         )
 
     p_value, evaluated, mode = _permutation_p_value(
-        lambda labeling: _dispersion_components(
-            eigenvalues,
-            eigenvectors,
+        lambda labeling: _dispersion_components_from_scores(
+            scores,
             labeling,
         )[3],
         label_values,
@@ -1147,7 +1189,18 @@ def one_way_permanova(
             ).bray_curtis_dissimilarity
             distances[first][second] = distances[second][first] = value
 
-    total, within, between, observed = _permanova_components(distances, labels)
+    squared_distances = [[value * value for value in row] for row in distances]
+    total_ss = (
+        sum(
+            squared_distances[first][second]
+            for first in range(len(included) - 1)
+            for second in range(first + 1, len(included))
+        )
+        / len(included)
+    )
+    total, within, between, observed = _permanova_components_from_squared(
+        squared_distances, total_ss, labels
+    )
     if total == 0:
         raise ValueError("PERMANOVA is undefined because all communities are identical")
     if not isfinite(observed):
@@ -1156,7 +1209,9 @@ def one_way_permanova(
         )
 
     p_value, evaluated, mode = _permutation_p_value(
-        lambda labeling: _permanova_components(distances, labeling)[3],
+        lambda labeling: _permanova_components_from_squared(
+            squared_distances, total_ss, labeling
+        )[3],
         labels,
         blocks,
         observed=observed,

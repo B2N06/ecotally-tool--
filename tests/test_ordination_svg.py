@@ -54,6 +54,30 @@ class OrdinationSvgTests(unittest.TestCase):
                 }
             )
 
+    def test_svg_expands_height_for_many_groups_and_flips_right_edge_labels(self):
+        rows = [
+            {
+                "site": f"site-{index:02d}",
+                "pcoa1": float(index) / 20.0,
+                "pcoa2": float(index % 4) / 10.0,
+                "group_by": "zone",
+                "group": f"group-{index:02d}",
+            }
+            for index in range(20)
+        ]
+        svg = render_ordination_svg(
+            {
+                "ordination": rows,
+                "ordination_axes": [
+                    {"proportion_explained": 0.7},
+                    {"proportion_explained": 0.3},
+                ],
+            }
+        )
+        root = ElementTree.fromstring(svg)
+        self.assertGreater(int(root.attrib["height"]), 640)
+        self.assertIn('text-anchor="end"', svg)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -234,6 +234,20 @@ class DesktopLogicTests(unittest.TestCase):
         self.assertIn("Mantel r=0.7", summary)
         self.assertIn("不是响应斜率", summary)
 
+    def test_stale_analysis_callbacks_are_ignored_after_reset(self):
+        app = EcoTallyDesktop.__new__(EcoTallyDesktop)
+        app._analysis_run_id = 2
+        app.analysis_running = True
+        app.report = None
+        app.root = Mock()
+        app.status_text = Mock()
+        app.show_results = Mock()
+        app._analysis_complete({"sites": []}, run_id=1)
+        self.assertIsNone(app.report)
+        app.show_results.assert_not_called()
+        app._analysis_failed("stale error", run_id=1)
+        app.status_text.set.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,19 @@ class EstimationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rarefaction_curve([1, 2], points=1)
 
+    def test_expected_richness_handles_large_counts_without_overflow(self):
+        # comb(2000, 1000) exceeds IEEE-754 float range (~1.8e308).
+        abundances = [1200, 500, 250, 45, 4, 1]
+        value = expected_richness(abundances, 1000)
+        self.assertGreater(value, 5.0)
+        self.assertLess(value, 6.0)
+        self.assertAlmostEqual(expected_richness(abundances, 1), 1.0, places=12)
+        self.assertAlmostEqual(expected_richness(abundances, 2000), 6.0, places=12)
+        # Cross-check log-space formula against exact comb at boundary N=1001 vs N=1000.
+        exact_1000 = expected_richness([600, 300, 99, 1], 500)
+        log_1001 = expected_richness([600, 300, 100, 1], 500)
+        self.assertAlmostEqual(exact_1000, log_1001, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()

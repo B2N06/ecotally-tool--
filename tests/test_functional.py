@@ -47,6 +47,17 @@ class FunctionalTests(unittest.TestCase):
         self.assertEqual(result["a"]["constant"], 0)
         self.assertEqual(result["b"]["constant"], 0)
 
+    def test_rejects_negative_or_non_finite_abundances(self):
+        traits = {"oak": {"height": 10}, "fern": {"height": 2}}
+        for invalid in (
+            {"oak": 10, "fern": -2},
+            {"oak": float("inf"), "fern": 1},
+            {"oak": float("nan"), "fern": 1},
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    calculate_functional_diversity(invalid, traits)
+
 
 if __name__ == "__main__":
     unittest.main()

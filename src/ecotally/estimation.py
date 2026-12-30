@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from math import comb, isfinite
+from math import comb, expm1, isfinite, lgamma
 from typing import Iterable
 
 
@@ -59,17 +59,36 @@ def expected_richness(abundances: Iterable[float], sample_size: int) -> float:
     total = sum(counts)
     if sample_size < 1 or sample_size > total:
         raise ValueError(f"sample_size must be between 1 and {total}")
-    denominator = comb(total, sample_size)
-    return sum(
-        1.0
-        - (
-            comb(total - count, sample_size) / denominator
-            if total - count >= sample_size
-            else 0.0
+    positive = [count for count in counts if count > 0]
+    if sample_size == 1:
+        return 1.0
+    if sample_size == total:
+        return float(len(positive))
+    if total <= 1000:
+        denominator = comb(total, sample_size)
+        return sum(
+            1.0
+            - (
+                comb(total - count, sample_size) / denominator
+                if total - count >= sample_size
+                else 0.0
+            )
+            for count in positive
         )
-        for count in counts
-        if count > 0
-    )
+    log_denominator = lgamma(total + 1) - lgamma(total - sample_size + 1)
+    expected = 0.0
+    for count in positive:
+        remaining = total - count
+        if remaining < sample_size:
+            expected += 1.0
+        else:
+            log_absence = (
+                lgamma(remaining + 1)
+                - lgamma(remaining - sample_size + 1)
+                - log_denominator
+            )
+            expected += -expm1(log_absence)
+    return expected
 
 
 def rarefaction_curve(

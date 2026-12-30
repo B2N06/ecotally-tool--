@@ -56,6 +56,18 @@ class ContributionTests(unittest.TestCase):
         )
         self.assertEqual([row["p_value"] for row in result], [1, 1])
 
+    def test_lcbd_significance_rejects_negative_or_nan_even_when_site_sum_non_positive(
+        self,
+    ):
+        for invalid in (
+            {"bad": {"oak": -2, "fern": 1}, "good": {"oak": 5}},
+            {"bad": {"oak": -1, "fern": 1}, "good": {"oak": 5}},
+            {"bad": {"oak": float("nan")}, "good": {"oak": 5}},
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    lcbd_significance(invalid, permutations=10, seed=0)
+
 
 if __name__ == "__main__":
     unittest.main()

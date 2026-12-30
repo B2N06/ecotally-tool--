@@ -94,12 +94,18 @@ def calculate_functional_diversity(
     their units or scales differ substantially.
     """
 
-    total_abundance = sum(float(value) for value in community.values())
+    cleaned_community: dict[str, float] = {}
+    for species, abundance in community.items():
+        value = float(abundance)
+        if value < 0 or not isfinite(value):
+            raise ValueError("abundances must be finite and non-negative")
+        cleaned_community[species] = value
+    total_abundance = sum(cleaned_community.values())
     if total_abundance <= 0:
         raise ValueError("community must have positive total abundance")
     available = [
         species
-        for species, abundance in community.items()
+        for species, abundance in cleaned_community.items()
         if abundance > 0 and species in traits
     ]
     if not available:
@@ -113,9 +119,9 @@ def calculate_functional_diversity(
         if any(not isfinite(float(value)) for value in values.values()):
             raise ValueError("trait values must be finite")
 
-    covered_total = sum(float(community[species]) for species in available)
+    covered_total = sum(cleaned_community[species] for species in available)
     weights = {
-        species: float(community[species]) / covered_total for species in available
+        species: cleaned_community[species] / covered_total for species in available
     }
     vectors = {
         species: [float(traits[species][trait]) for trait in trait_names]
