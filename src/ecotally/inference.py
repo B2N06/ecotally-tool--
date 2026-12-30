@@ -355,14 +355,15 @@ class PermdispResult:
         }
 
     def group_rows(self) -> list[dict[str, object]]:
+        suffix = "median" if self.center == "median" else "centroid"
         return [
             {
                 "group_by": self.group_by,
                 "group": group,
                 "site_count": size,
-                "mean_distance_to_centroid": mean_distance,
-                "median_distance_to_centroid": median_distance,
-                "sd_distance_to_centroid": standard_deviation,
+                f"mean_distance_to_{suffix}": mean_distance,
+                f"median_distance_to_{suffix}": median_distance,
+                f"sd_distance_to_{suffix}": standard_deviation,
             }
             for (
                 group,
@@ -374,12 +375,13 @@ class PermdispResult:
         ]
 
     def site_rows(self) -> list[dict[str, object]]:
+        suffix = "median" if self.center == "median" else "centroid"
         return [
             {
                 "site": site,
                 "group_by": self.group_by,
                 "group": group,
-                "distance_to_centroid": distance,
+                f"distance_to_{suffix}": distance,
             }
             for site, group, distance in self.site_distances
         ]
@@ -404,6 +406,7 @@ class PairwisePermdispComparison:
     p_adjust_method: str
     adjustment_family_size: int
     alpha: float
+    center: str = "centroid"
 
     @property
     def status(self) -> str:
@@ -417,7 +420,7 @@ class PairwisePermdispComparison:
         row: dict[str, object] = {
             "group_by": self.group_by,
             "metric": "bray_curtis",
-            "center": "centroid",
+            "center": self.center,
             "coordinate_space": "positive_pcoa_axes",
             "group_a": self.group_a,
             "group_b": self.group_b,
@@ -766,30 +769,126 @@ def _positive_pcoa_scores(
     ]
 
 
-def _distances_to_centroids_from_scores(
+def _spatial_median(points: Sequence[Sequence[float]]) -> list[float]:
+    """Compute the Euclidean spatial (L1) median via Vardi-Zhang Weiszfeld iteration."""
+
+    count = len(points)
+    dimensions = len(points[0]) if points else 0
+    if count == 0 or dimensions == 0:
+        return []
+    if count == 1:
+        return list(points[0])
+    mean = [
+        sum(point[axis] for point in points) / count
+        for axis in range(dimensions)
+    ]
+    if count == 2:
+        return mean
+
+    scale = max(
+        sqrt(sum((point[axis] - mean[axis]) ** 2 for axis in range(dimensions)))
+        for point in points
+    )
+    if scale == 0.0:
+        return mean
+    coincidence_tolerance = scale * 1e-12
+    step_tolerance = scale * 1e-12
+    estimate = list(mean)
+
+    # Check if any data point itself satisfies the exact subgradient optimality
+    # condition (common for odd-sized collinear groups or obtuse configurations).
+    if count <= 32:
+        for candidate in points:
+            coincident = 0
+            residual = [0.0] * dimensions
+            for other in points:
+                distance = sqrt(
+                    sum(
+                        (other[axis] - candidate[axis]) ** 2
+                        for axis in range(dimensions)
+                    )
+                )
+                if distance <= coincidence_tolerance:
+                    coincident += 1
+                    continue
+                inv_distance = 1.0 / distance
+                for axis in range(dimensions):
+                    residual[axis] += (other[axis] - candidate[axis]) * inv_distance
+            if sqrt(sum(value * value for value in residual)) < coincident - 1e-12:
+                return list(candidate)
+
+    for _ in range(500):
+        weights_sum = 0.0
+        weighted = [0.0] * dimensions
+        residual = [0.0] * dimensions
+        coincident = 0
+        for point in points:
+            distance = sqrt(
+                sum((point[axis] - estimate[axis]) ** 2 for axis in range(dimensions))
+            )
+            if distance <= coincidence_tolerance:
+                coincident += 1
+                continue
+            inv_distance = 1.0 / distance
+            weights_sum += inv_distance
+            for axis in range(dimensions):
+                weighted[axis] += point[axis] * inv_distance
+                residual[axis] += (point[axis] - estimate[axis]) * inv_distance
+        if weights_sum == 0.0:
+            return estimate
+        weiszfeld = [value / weights_sum for value in weighted]
+        if coincident == 0:
+            candidate = weiszfeld
+        else:
+            residual_norm = sqrt(sum(value * value for value in residual))
+            if residual_norm <= coincident + 1e-12:
+                return estimate
+            gamma = min(1.0, coincident / residual_norm)
+            candidate = [
+                (1.0 - gamma) * weiszfeld[axis] + gamma * estimate[axis]
+                for axis in range(dimensions)
+            ]
+        step = sqrt(
+            sum((candidate[axis] - estimate[axis]) ** 2 for axis in range(dimensions))
+        )
+        estimate = candidate
+        if step <= step_tolerance:
+            break
+    return estimate
+
+
+def _distances_to_centers_from_scores(
     scores: Sequence[Sequence[float]],
     labels: Sequence[str],
+    *,
+    center: str = "centroid",
 ) -> list[float]:
-    """Return Euclidean distances to group centroids in precomputed coordinates."""
+    """Return Euclidean distances to group centroids or spatial medians."""
 
     axis_count = len(scores[0]) if scores else 0
     indices_by_group: dict[str, list[int]] = {}
     for index, label in enumerate(labels):
         indices_by_group.setdefault(label, []).append(index)
-    centroids = {
-        group: [
-            sum(scores[index][axis] for index in indices) / len(indices)
-            for axis in range(axis_count)
-        ]
-        for group, indices in indices_by_group.items()
-    }
+    if center == "median":
+        centers = {
+            group: _spatial_median([scores[index] for index in indices])
+            for group, indices in indices_by_group.items()
+        }
+    else:
+        centers = {
+            group: [
+                sum(scores[index][axis] for index in indices) / len(indices)
+                for axis in range(axis_count)
+            ]
+            for group, indices in indices_by_group.items()
+        }
     distances: list[float] = []
     for site, label in enumerate(labels):
         point = scores[site]
-        center = centroids[label]
+        group_center = centers[label]
         squared_distance = 0.0
         for axis in range(axis_count):
-            residual = point[axis] - center[axis]
+            residual = point[axis] - group_center[axis]
             squared_distance += residual * residual
         distances.append(sqrt(squared_distance))
     return distances
@@ -803,14 +902,16 @@ def _distances_to_centroids(
     """Return Euclidean distances to centroids on positive PCoA axes."""
 
     scores = _positive_pcoa_scores(eigenvalues, eigenvectors, len(labels))
-    return _distances_to_centroids_from_scores(scores, labels)
+    return _distances_to_centers_from_scores(scores, labels, center="centroid")
 
 
 def _dispersion_components_from_scores(
     scores: Sequence[Sequence[float]],
     labels: Sequence[str],
+    *,
+    center: str = "centroid",
 ) -> tuple[float, float, float, float, list[float]]:
-    distances = _distances_to_centroids_from_scores(scores, labels)
+    distances = _distances_to_centers_from_scores(scores, labels, center=center)
     group_totals: dict[str, float] = {}
     group_counts: dict[str, int] = {}
     for distance, label in zip(distances, labels):
@@ -845,9 +946,11 @@ def _dispersion_components(
     eigenvalues: Sequence[float],
     eigenvectors: Sequence[Sequence[float]],
     labels: Sequence[str],
+    *,
+    center: str = "centroid",
 ) -> tuple[float, float, float, float, list[float]]:
     scores = _positive_pcoa_scores(eigenvalues, eigenvectors, len(labels))
-    return _dispersion_components_from_scores(scores, labels)
+    return _dispersion_components_from_scores(scores, labels, center=center)
 
 
 def one_way_permdisp(
@@ -868,8 +971,9 @@ def one_way_permdisp(
 
     if permutations < 99:
         raise ValueError("PERMDISP permutations must be at least 99")
-    if center != "centroid":
-        raise ValueError("PERMDISP currently supports center='centroid' only")
+    normalized_center = center.lower().strip()
+    if normalized_center not in {"centroid", "median"}:
+        raise ValueError("PERMDISP center must be 'centroid' or 'median'")
     if not group_by:
         raise ValueError("PERMDISP group_by must be non-empty")
     matrix, eigenvalues, eigenvectors = _distance_eigensystem(distances)
@@ -903,13 +1007,14 @@ def one_way_permdisp(
 
     scores = _positive_pcoa_scores(eigenvalues, eigenvectors, len(label_values))
     total, within, between, observed, site_values = _dispersion_components_from_scores(
-        scores, label_values
+        scores, label_values, center=normalized_center
     )
     distance_scale = max((abs(value) for value in site_values), default=0.0)
     distance_spread = max(site_values) - min(site_values)
+    center_label = "spatial-median" if normalized_center == "median" else "centroid"
     if distance_spread <= max(distance_scale, 1e-300) * 1e-10:
         raise PermdispNotComputableError(
-            "PERMDISP is undefined because all centroid distances are identical",
+            f"PERMDISP is undefined because all {center_label} distances are identical",
             permutation_design=permutation_design,
         )
     if not isfinite(observed):
@@ -922,6 +1027,7 @@ def one_way_permdisp(
         lambda labeling: _dispersion_components_from_scores(
             scores,
             labeling,
+            center=normalized_center,
         )[3],
         label_values,
         block_values,
@@ -962,7 +1068,7 @@ def one_way_permdisp(
     return PermdispResult(
         group_by=group_by,
         metric=metric,
-        center=center,
+        center=normalized_center,
         coordinate_space="positive_pcoa_axes",
         site_count=len(matrix),
         group_count=len(counts),
@@ -992,10 +1098,11 @@ def bray_curtis_permdisp(
     group_by: str,
     permutations: int = 999,
     seed: int | None = 0,
+    center: str = "centroid",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
 ) -> PermdispResult:
-    """Run centroid-based PERMDISP on Bray-Curtis dissimilarities."""
+    """Run centroid or spatial-median PERMDISP on Bray-Curtis dissimilarities."""
 
     included = [
         site
@@ -1026,6 +1133,7 @@ def bray_curtis_permdisp(
         metric="bray_curtis",
         permutations=permutations,
         seed=seed,
+        center=center,
         excluded_site_count=len(communities) - len(included),
         blocks=blocks,
         permutation_block=permutation_block,
@@ -1039,6 +1147,7 @@ def pairwise_bray_curtis_permdisp(
     group_by: str,
     permutations: int = 999,
     seed: int | None = 0,
+    center: str = "centroid",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
     alpha: float = 0.05,
@@ -1047,6 +1156,9 @@ def pairwise_bray_curtis_permdisp(
 
     if permutations < 99:
         raise ValueError("pairwise PERMDISP permutations must be at least 99")
+    normalized_center = center.lower().strip()
+    if normalized_center not in {"centroid", "median"}:
+        raise ValueError("pairwise PERMDISP center must be 'centroid' or 'median'")
     if not group_by:
         raise ValueError("pairwise PERMDISP group_by must be non-empty")
     if not 0 < alpha <= 1:
@@ -1093,6 +1205,7 @@ def pairwise_bray_curtis_permdisp(
                 group_by=group_by,
                 permutations=permutations,
                 seed=seed,
+                center=normalized_center,
                 permutation_blocks_by_site=permutation_blocks_by_site,
                 permutation_block=permutation_block,
             )
@@ -1121,6 +1234,7 @@ def pairwise_bray_curtis_permdisp(
                 p_adjust_method="holm",
                 adjustment_family_size=0,
                 alpha=alpha,
+                center=normalized_center,
             )
         )
 

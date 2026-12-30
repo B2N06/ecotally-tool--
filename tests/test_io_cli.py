@@ -901,6 +901,42 @@ class IoAndCliTests(unittest.TestCase):
         self.assertEqual(bad_code, 2)
         self.assertIn("--pcoa-axes", errors.getvalue())
 
+    def test_cli_permdisp_center_median_exports_methods_and_tables(self):
+        root = Path(__file__).parents[1]
+        observations = root / "examples" / "three-habitats.csv"
+        metadata = root / "examples" / "three-habitats-metadata.csv"
+        output = StringIO()
+        with redirect_stdout(output):
+            code = main(
+                [
+                    str(observations),
+                    "--site-metadata",
+                    str(metadata),
+                    "--group-by",
+                    "habitat",
+                    "--permanova-permutations",
+                    "99",
+                    "--permdisp-center",
+                    "median",
+                    "--pairwise-permdisp",
+                    "--permutation-block",
+                    "transect",
+                    "--format",
+                    "json",
+                ]
+            )
+        self.assertEqual(code, 0)
+        payload = json.loads(output.getvalue())
+        self.assertEqual(payload["metadata"][0]["permdisp_center"], "median")
+        self.assertEqual(payload["permdisp"][0]["center"], "median")
+        self.assertIn("mean_distance_to_median", payload["permdisp_groups"][0])
+        self.assertIn("distance_to_median", payload["permdisp_sites"][0])
+        self.assertTrue(
+            all(row["center"] == "median" for row in payload["pairwise_permdisp"])
+        )
+        methods = render_methods(payload)
+        self.assertIn("spatial-median PERMDISP", methods)
+
 
 if __name__ == "__main__":
     unittest.main()

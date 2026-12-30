@@ -153,6 +153,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--permdisp-center",
+        choices=("centroid", "median"),
+        default="centroid",
+        help=(
+            "group center used for PERMDISP distances: centroid (default) or "
+            "spatial median"
+        ),
+    )
+    parser.add_argument(
         "--pairwise-permanova",
         action="store_true",
         help=(
@@ -267,6 +276,7 @@ def analyze(
     permanova_permutations: int = 0,
     permanova_seed: int | None = 0,
     permdisp_permutations: int = 0,
+    permdisp_center: str = "centroid",
     pairwise_permanova: bool = False,
     pairwise_permdisp: bool = False,
     permutation_block: str | None = None,
@@ -337,6 +347,9 @@ def analyze(
         raise ValueError(
             "--permutation-block requires PERMANOVA, PERMDISP, Mantel, or envfit analysis"
         )
+    normalized_permdisp_center = permdisp_center.lower().strip()
+    if normalized_permdisp_center not in {"centroid", "median"}:
+        raise ValueError("--permdisp-center must be centroid or median")
     effective_permdisp_permutations = permdisp_permutations or permanova_permutations
     sites: list[dict[str, object]] = []
     uncertainty: list[dict[str, object]] = []
@@ -449,7 +462,9 @@ def analyze(
         "permanova_permutations": permanova_permutations,
         "permanova_seed": permanova_seed,
         "permdisp_permutations": effective_permdisp_permutations,
-        "permdisp_center": ("centroid" if effective_permdisp_permutations else ""),
+        "permdisp_center": (
+            normalized_permdisp_center if effective_permdisp_permutations else ""
+        ),
         "permdisp_coordinate_space": (
             "positive_pcoa_axes" if effective_permdisp_permutations else ""
         ),
@@ -582,6 +597,7 @@ def analyze(
                 group_by=group_by,
                 permutations=effective_permdisp_permutations,
                 seed=permanova_seed,
+                center=normalized_permdisp_center,
                 permutation_blocks_by_site=blocks_by_site,
                 permutation_block=permutation_block,
             )
@@ -589,7 +605,7 @@ def analyze(
             row: dict[str, object] = {
                 "group_by": group_by,
                 "metric": "bray_curtis",
-                "center": "centroid",
+                "center": normalized_permdisp_center,
                 "coordinate_space": "positive_pcoa_axes",
                 "status": "not_computable",
                 "message": str(exc),
@@ -636,6 +652,7 @@ def analyze(
             group_by=group_by,
             permutations=effective_permdisp_permutations,
             seed=permanova_seed,
+            center=normalized_permdisp_center,
             permutation_blocks_by_site=blocks_by_site,
             permutation_block=permutation_block,
         )
@@ -874,6 +891,14 @@ def _markdown_table(rows: list[dict[str, object]]) -> str:
 def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
     """Render a self-contained, human-readable analysis report."""
 
+    permdisp_center = (report.get("permdisp") or [{}])[0].get("center", "centroid")
+    pairwise_permdisp_center = (report.get("pairwise_permdisp") or [{}])[0].get(
+        "center", permdisp_center
+    )
+    center_noun = "spatial medians" if permdisp_center == "median" else "centroids"
+    pairwise_center_noun = (
+        "spatial medians" if pairwise_permdisp_center == "median" else "centroids"
+    )
     return (
         "# EcoTally biodiversity report\n\n"
         "## Reproducibility metadata\n\n"
@@ -930,13 +955,13 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("permdisp", []))
         + "\n## PERMDISP group summaries\n\n"
         + _markdown_table(report.get("permdisp_groups", []))
-        + "\n## Site distances to group centroids\n\n"
+        + f"\n## Site distances to group {center_noun}\n\n"
         + _markdown_table(report.get("permdisp_sites", []))
         + "\n## Pairwise PERMDISP with Holm adjustment\n\n"
         + _markdown_table(report.get("pairwise_permdisp", []))
         + "\n## Pairwise PERMDISP group summaries\n\n"
         + _markdown_table(report.get("pairwise_permdisp_groups", []))
-        + "\n## Pairwise distances to group centroids\n\n"
+        + f"\n## Pairwise distances to group {pairwise_center_noun}\n\n"
         + _markdown_table(report.get("pairwise_permdisp_sites", []))
         + "\n## Pairwise PERMDISP permutation blocks\n\n"
         + _markdown_table(report.get("pairwise_permdisp_blocks", []))
@@ -1050,9 +1075,14 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "and remain visible with reasons in the exported table."
             )
     if permdisp and permdisp.get("status") != "not_computable":
+        permdisp_center_label = (
+            "spatial-median"
+            if permdisp.get("center") == "median"
+            else "centroid-based"
+        )
         lines.append(
             "Homogeneity of multivariate dispersion was assessed with "
-            "centroid-based PERMDISP in the positive-eigenvalue Bray–Curtis "
+            f"{permdisp_center_label} PERMDISP in the positive-eigenvalue Bray–Curtis "
             "PCoA coordinate space "
             f"(F = {float(permdisp['f_value']):.4g}, "
             f"p = {float(permdisp['p_value']):.4g}; "
@@ -1082,8 +1112,13 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "adjustment_family_size", len(pairwise_dispersion_results)
             )
         )
+        pairwise_center_label = (
+            "spatial-median"
+            if pairwise_dispersion_results[0].get("center") == "median"
+            else "centroid"
+        )
         lines.append(
-            "Pairwise centroid PERMDISP diagnostics were calculated in the "
+            f"Pairwise {pairwise_center_label} PERMDISP diagnostics were calculated in the "
             "positive-eigenvalue Bray–Curtis PCoA space. The Holm family "
             f"contained {dispersion_family_size} requested hypotheses; "
             f"{len(computable_dispersion)} were computable and unavailable "
@@ -1341,6 +1376,7 @@ def main(argv: list[str] | None = None) -> int:
             permanova_permutations=args.permanova_permutations,
             permanova_seed=args.permanova_seed,
             permdisp_permutations=args.permdisp_permutations,
+            permdisp_center=args.permdisp_center,
             pairwise_permanova=args.pairwise_permanova,
             pairwise_permdisp=args.pairwise_permdisp,
             permutation_block=args.permutation_block,

@@ -592,6 +592,104 @@ class InferenceTests(unittest.TestCase):
         self.assertEqual(result.site_count, 6)
         self.assertEqual(result.excluded_site_count, 1)
 
+    def test_spatial_median_permdisp_matches_analytic_geometry_and_is_scale_invariant(
+        self,
+    ):
+        # 1D points with an outlier in group A: [-1, 0, 10] has spatial median 0
+        # (distances 1, 0, 10) vs centroid 3 (distances 4, 3, 7).
+        # Group B: [20, 21, 22] has spatial median 21 (distances 1, 0, 1).
+        points = [-1.0, 0.0, 10.0, 20.0, 21.0, 22.0]
+        distances = [
+            [abs(first - second) for second in points] for first in points
+        ]
+        labels = ["A", "A", "A", "B", "B", "B"]
+        result = one_way_permdisp(
+            distances,
+            labels,
+            group_by="treatment",
+            sites=["a1", "a2", "a3", "b1", "b2", "b3"],
+            center="median",
+            permutations=99,
+        )
+        self.assertEqual(result.center, "median")
+        self.assertEqual(result.permutation_mode, "exact")
+        self.assertEqual(result.permutations_evaluated, 20)
+        site_distances = {
+            row["site"]: row["distance_to_median"] for row in result.site_rows()
+        }
+        self.assertAlmostEqual(site_distances["a1"], 1.0, places=10)
+        self.assertAlmostEqual(site_distances["a2"], 0.0, places=10)
+        self.assertAlmostEqual(site_distances["a3"], 10.0, places=10)
+        self.assertAlmostEqual(site_distances["b1"], 1.0, places=10)
+        self.assertAlmostEqual(site_distances["b2"], 0.0, places=10)
+        self.assertAlmostEqual(site_distances["b3"], 1.0, places=10)
+        self.assertIn("mean_distance_to_median", result.group_rows()[0])
+
+        # Verify scale invariance across 8 orders of magnitude.
+        scaled = one_way_permdisp(
+            [[value * 1e-8 for value in row] for row in distances],
+            labels,
+            group_by="treatment",
+            center="median",
+            permutations=99,
+        )
+        self.assertAlmostEqual(scaled.f_value, result.f_value, places=9)
+        self.assertEqual(scaled.p_value, result.p_value)
+
+        # Verify invalid center is rejected.
+        with self.assertRaisesRegex(ValueError, "centroid.*median"):
+            one_way_permdisp(
+                distances,
+                labels,
+                group_by="treatment",
+                center="invalid",
+                permutations=99,
+            )
+
+    def test_pairwise_spatial_median_permdisp_records_center_and_matches_direct(self):
+        x_counts = {
+            "a1": 1,
+            "a2": 3,
+            "a3": 10,
+            "b1": 7,
+            "b2": 9,
+            "b3": 15,
+            "c1": 14,
+            "c2": 18,
+            "c3": 19,
+        }
+        communities = {
+            site: {"x": count, "y": 20 - count} for site, count in x_counts.items()
+        }
+        groups = {site: site[0].upper() for site in communities}
+        comparisons = pairwise_bray_curtis_permdisp(
+            communities,
+            groups,
+            group_by="habitat",
+            center="median",
+            permutations=99,
+        )
+        self.assertEqual(len(comparisons), 3)
+        for comparison in comparisons:
+            row = comparison.to_dict()
+            self.assertEqual(row["center"], "median")
+            self.assertEqual(row["status"], "ok")
+            subset = {
+                site: community
+                for site, community in communities.items()
+                if groups[site] in {comparison.group_a, comparison.group_b}
+            }
+            direct = bray_curtis_permdisp(
+                subset,
+                groups,
+                group_by="habitat",
+                center="median",
+                permutations=99,
+            )
+            self.assertAlmostEqual(row["f_value"], direct.f_value, places=10)
+            self.assertAlmostEqual(row["p_value_raw"], direct.p_value, places=10)
+            self.assertIn("distance_to_median", comparison.site_rows()[0])
+
 
 if __name__ == "__main__":
     unittest.main()

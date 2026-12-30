@@ -69,6 +69,23 @@ def _self_test() -> int:
         or dispersion.permutations_evaluated != 8
     ):
         raise RuntimeError("Packaged PERMDISP self-test returned unexpected results")
+    median_dispersion = bray_curtis_permdisp(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+        center="median",
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    if (
+        median_dispersion.site_count != 6
+        or median_dispersion.center != "median"
+        or median_dispersion.permutations_evaluated != 8
+    ):
+        raise RuntimeError(
+            "Packaged spatial-median PERMDISP self-test returned unexpected results"
+        )
     metadata = {
         site: {"elevation": str(100 + index * 10)}
         for index, site in enumerate(communities)
