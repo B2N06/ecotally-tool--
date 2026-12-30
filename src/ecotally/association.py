@@ -1,4 +1,4 @@
-"""Auditable distance-matrix associations for community ecology."""
+"""Auditable distance-matrix and ordination-vector associations for ecology."""
 
 from __future__ import annotations
 
@@ -9,12 +9,32 @@ from math import factorial, isfinite, sqrt
 from typing import Iterator, Mapping, Sequence
 
 from .beta import compare_communities
-from .ordination import _validate_distances
+from .inference import holm_adjust
+from .ordination import PCoAResult, _jacobi_eigh, _validate_distances, bray_curtis_pcoa
+
+
+class EnvironmentVectorNotComputableError(ValueError):
+    """Raised when valid environmental data cannot define a fitted vector."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        axis_labels: tuple[str, ...],
+        environment_values: tuple[tuple[str, float], ...] = (),
+        excluded_sites: tuple[tuple[str, str], ...] = (),
+        permutation_design: MatrixPermutationDesign | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.axis_labels = axis_labels
+        self.environment_values = environment_values
+        self.excluded_sites = excluded_sites
+        self.permutation_design = permutation_design
 
 
 @dataclass(frozen=True)
 class MatrixPermutationDesign:
-    """Row/column permutation design for a distance-matrix test."""
+    """Row/column permutation design for a distance-matrix or site-vector test."""
 
     scheme: str
     block_field: str
@@ -147,6 +167,179 @@ class MantelResult:
         )
 
 
+@dataclass(frozen=True)
+class EnvironmentVectorResult:
+    """One continuous environmental vector fitted to ordination site scores."""
+
+    environment_field: str
+    ordination: str
+    axis_labels: tuple[str, ...]
+    axis_rank: int
+    site_count: int
+    r_squared: float
+    direction_coordinates: tuple[float, ...]
+    arrow_coordinates: tuple[float, ...]
+    p_value: float
+    requested_permutations: int
+    permutations_evaluated: int
+    permutation_mode: str
+    seed: int | None
+    environment_values: tuple[tuple[str, float], ...]
+    excluded_sites: tuple[tuple[str, str], ...]
+    permutation_design: MatrixPermutationDesign
+
+    def site_rows(self) -> list[dict[str, object]]:
+        rows = [
+            {
+                "site": site,
+                "environment_field": self.environment_field,
+                "environment_value": value,
+                "status": "included",
+                "reason": "",
+            }
+            for site, value in self.environment_values
+        ]
+        rows.extend(
+            {
+                "site": site,
+                "environment_field": self.environment_field,
+                "environment_value": "",
+                "status": "excluded",
+                "reason": reason,
+            }
+            for site, reason in self.excluded_sites
+        )
+        return rows
+
+    def permutation_block_rows(self) -> list[dict[str, object]]:
+        return self.permutation_design.block_rows(
+            environment_field=self.environment_field
+        )
+
+
+@dataclass(frozen=True)
+class EnvironmentVectorComparison:
+    """A fitted environmental vector with family-wise error correction."""
+
+    environment_field: str
+    axis_labels: tuple[str, ...]
+    result: EnvironmentVectorResult | None
+    permutation_design: MatrixPermutationDesign | None
+    environment_values: tuple[tuple[str, float], ...]
+    excluded_sites: tuple[tuple[str, str], ...]
+    message: str
+    p_value_adjusted: float | None
+    p_adjust_method: str
+    adjustment_family_size: int
+    alpha: float
+
+    @property
+    def status(self) -> str:
+        return "ok" if self.result is not None else "not_computable"
+
+    def to_dict(self) -> dict[str, object]:
+        values = [value for _, value in self.environment_values]
+        row: dict[str, object] = {
+            "environment_field": self.environment_field,
+            "ordination": "bray_curtis_pcoa",
+            "axes": ";".join(self.axis_labels),
+            "axis_count": len(self.axis_labels),
+            "axis_rank": "",
+            "site_count": len(self.environment_values),
+            "r_squared": "",
+            "correlation": "",
+            "p_value_raw": "",
+            "p_value_adjusted": "",
+            "p_adjust_method": self.p_adjust_method,
+            "adjustment_family_size": self.adjustment_family_size,
+            "alpha": self.alpha,
+            "significant_raw": "",
+            "significant_adjusted": "",
+            "requested_permutations": "",
+            "permutations_evaluated": "",
+            "permutation_mode": "",
+            "seed": "",
+            "excluded_site_count": len(self.excluded_sites),
+            "environment_min": min(values) if values else "",
+            "environment_max": max(values) if values else "",
+            "permutation_scheme": "",
+            "permutation_block": "",
+            "permutation_block_count": "",
+            "exchangeable_block_count": "",
+            "unique_permutations": "",
+            "status": self.status,
+            "message": self.message,
+        }
+        for axis in self.axis_labels:
+            row[f"{axis}_direction"] = ""
+            row[f"{axis}_arrow"] = ""
+        if self.permutation_design is not None:
+            row.update(self.permutation_design.summary_dict())
+        if self.result is None:
+            return row
+        if self.p_value_adjusted is None:
+            raise RuntimeError("environment-vector Holm adjustment is not finalized")
+        result = self.result
+        adjusted = float(self.p_value_adjusted)
+        row.update(
+            {
+                "ordination": result.ordination,
+                "axis_rank": result.axis_rank,
+                "site_count": result.site_count,
+                "r_squared": result.r_squared,
+                "correlation": sqrt(result.r_squared),
+                "p_value_raw": result.p_value,
+                "p_value_adjusted": adjusted,
+                "significant_raw": result.p_value <= self.alpha,
+                "significant_adjusted": adjusted <= self.alpha,
+                "requested_permutations": result.requested_permutations,
+                "permutations_evaluated": result.permutations_evaluated,
+                "permutation_mode": result.permutation_mode,
+                "seed": result.seed,
+            }
+        )
+        for axis, direction, arrow in zip(
+            result.axis_labels,
+            result.direction_coordinates,
+            result.arrow_coordinates,
+        ):
+            row[f"{axis}_direction"] = direction
+            row[f"{axis}_arrow"] = arrow
+        return row
+
+    def site_rows(self) -> list[dict[str, object]]:
+        if self.result is not None:
+            return self.result.site_rows()
+        rows = [
+            {
+                "site": site,
+                "environment_field": self.environment_field,
+                "environment_value": value,
+                "status": "included",
+                "reason": "",
+            }
+            for site, value in self.environment_values
+        ]
+        rows.extend(
+            {
+                "site": site,
+                "environment_field": self.environment_field,
+                "environment_value": "",
+                "status": "excluded",
+                "reason": reason,
+            }
+            for site, reason in self.excluded_sites
+        )
+        return rows
+
+    def permutation_block_rows(self) -> list[dict[str, object]]:
+        if self.permutation_design is None:
+            return []
+        return self.permutation_design.block_rows(
+            environment_field=self.environment_field
+        )
+
+
 def _average_ranks(values: Sequence[float]) -> list[float]:
     order = sorted(range(len(values)), key=lambda index: (values[index], index))
     ranks = [0.0] * len(values)
@@ -222,6 +415,7 @@ def _matrix_permutation_design(
     blocks: Sequence[str] | None,
     *,
     block_field: str | None,
+    analysis_name: str = "Mantel",
 ) -> MatrixPermutationDesign:
     if blocks is None:
         if block_field is not None:
@@ -242,7 +436,7 @@ def _matrix_permutation_design(
     values = [str(block) for block in blocks]
     if len(values) != size or any(not block for block in values):
         raise ValueError(
-            "permutation block values must be non-empty and match the matrices"
+            "permutation block values must be non-empty and match the included sites"
         )
     partitions = _block_indices(values)
     unique_count = 1
@@ -255,7 +449,7 @@ def _matrix_permutation_design(
             exchangeable_count += 1
     if exchangeable_count == 0:
         raise ValueError(
-            "restricted Mantel permutations require at least one block with "
+            f"restricted {analysis_name} permutations require at least one block with "
             "more than one site"
         )
     return MatrixPermutationDesign(
@@ -313,6 +507,411 @@ def _is_extreme(statistic: float, observed: float, alternative: str) -> bool:
     if alternative == "greater":
         return statistic + 1e-12 >= observed
     return statistic - 1e-12 <= observed
+
+
+def _orthonormal_axis_basis(
+    coordinates: Sequence[Sequence[float]],
+) -> tuple[list[list[float]], list[float], list[list[float]]]:
+    """Return orthonormal basis columns Q, positive singular values, and V."""
+
+    site_count = len(coordinates)
+    axis_count = len(coordinates[0])
+    means = [
+        sum(row[axis] for row in coordinates) / site_count
+        for axis in range(axis_count)
+    ]
+    centered = [
+        [row[axis] - means[axis] for axis in range(axis_count)]
+        for row in coordinates
+    ]
+    gram = [
+        [
+            sum(centered[site][first] * centered[site][second] for site in range(site_count))
+            for second in range(axis_count)
+        ]
+        for first in range(axis_count)
+    ]
+    if axis_count == 1:
+        eigenvalues = [gram[0][0]]
+        eigenvectors = [[1.0]]
+    else:
+        eigenvalues, eigenvectors = _jacobi_eigh(gram)
+    max_eigenvalue = max((value for value in eigenvalues if value > 0), default=0.0)
+    if max_eigenvalue <= 0.0:
+        return [], [], []
+    tolerance = max_eigenvalue * 1e-11
+    basis_columns: list[list[float]] = []
+    singular_values: list[float] = []
+    right_vectors: list[list[float]] = []
+    for index, eigenvalue in enumerate(eigenvalues):
+        if eigenvalue <= tolerance:
+            continue
+        sigma = sqrt(eigenvalue)
+        right = [eigenvectors[axis][index] for axis in range(axis_count)]
+        column = [
+            sum(centered[site][axis] * right[axis] for axis in range(axis_count))
+            / sigma
+            for site in range(site_count)
+        ]
+        basis_columns.append(column)
+        singular_values.append(sigma)
+        right_vectors.append(right)
+    return basis_columns, singular_values, right_vectors
+
+
+def fit_environment_vector(
+    coordinates: Sequence[Sequence[float]],
+    values: Sequence[float],
+    *,
+    environment_field: str,
+    sites: Sequence[str] | None = None,
+    axis_labels: Sequence[str] | None = None,
+    ordination: str = "bray_curtis_pcoa",
+    permutations: int = 999,
+    seed: int | None = 0,
+    blocks: Sequence[str] | None = None,
+    permutation_block: str | None = None,
+    excluded_sites: Sequence[tuple[str, str]] = (),
+) -> EnvironmentVectorResult:
+    """Fit one continuous environmental vector onto ordination site scores."""
+
+    if not environment_field:
+        raise ValueError("environment_field must be non-empty")
+    if permutations < 99:
+        raise ValueError("envfit permutations must be at least 99")
+    rows = [[float(value) for value in row] for row in coordinates]
+    if not rows or not rows[0] or any(len(row) != len(rows[0]) for row in rows):
+        raise ValueError("ordination coordinates must be a non-empty rectangular table")
+    if any(not isfinite(value) for row in rows for value in row):
+        raise ValueError("ordination coordinates must be finite")
+    axis_count = len(rows[0])
+    labels = (
+        tuple(str(axis) for axis in axis_labels)
+        if axis_labels is not None
+        else tuple(f"pcoa{index}" for index in range(1, axis_count + 1))
+    )
+    if len(labels) != axis_count or len(set(labels)) != axis_count or any(
+        not label for label in labels
+    ):
+        raise ValueError("axis labels must be unique, non-empty, and match coordinates")
+    numeric_values = [float(value) for value in values]
+    if len(numeric_values) != len(rows):
+        raise ValueError("environmental values must match ordination site count")
+    if any(not isfinite(value) for value in numeric_values):
+        raise ValueError("environmental values must be finite")
+    names = (
+        tuple(str(site) for site in sites)
+        if sites is not None
+        else tuple(str(index + 1) for index in range(len(rows)))
+    )
+    if len(names) != len(rows) or len(set(names)) != len(names) or any(
+        not name for name in names
+    ):
+        raise ValueError("site names must be unique, non-empty, and match coordinates")
+
+    environment_pairs = tuple(zip(names, numeric_values))
+    excluded_pairs = tuple((str(site), str(reason)) for site, reason in excluded_sites)
+    block_values = None if blocks is None else [str(block) for block in blocks]
+    try:
+        design = _matrix_permutation_design(
+            len(rows),
+            block_values,
+            block_field=permutation_block,
+            analysis_name="envfit",
+        )
+    except ValueError as exc:
+        if blocks is not None and block_values is not None and len(block_values) == len(rows) and all(block_values) and permutation_block:
+            raise EnvironmentVectorNotComputableError(
+                str(exc),
+                axis_labels=labels,
+                environment_values=environment_pairs,
+                excluded_sites=excluded_pairs,
+            ) from exc
+        raise
+
+    basis_columns, singular_values, right_vectors = _orthonormal_axis_basis(rows)
+    axis_rank = len(basis_columns)
+    if axis_rank == 0:
+        raise EnvironmentVectorNotComputableError(
+            "environmental vector fitting requires variation in ordination scores",
+            axis_labels=labels,
+            environment_values=environment_pairs,
+            excluded_sites=excluded_pairs,
+            permutation_design=design,
+        )
+    if len(rows) <= axis_rank + 1:
+        raise EnvironmentVectorNotComputableError(
+            f"environmental vector fitting on {axis_rank} effective axis/axes "
+            f"requires at least {axis_rank + 2} included sites",
+            axis_labels=labels,
+            environment_values=environment_pairs,
+            excluded_sites=excluded_pairs,
+            permutation_design=design,
+        )
+
+    mean_value = sum(numeric_values) / len(numeric_values)
+    centered_values = [value - mean_value for value in numeric_values]
+    total_ss = sum(value * value for value in centered_values)
+    if total_ss <= 0.0:
+        raise EnvironmentVectorNotComputableError(
+            f"environmental field '{environment_field}' has no variation across included sites",
+            axis_labels=labels,
+            environment_values=environment_pairs,
+            excluded_sites=excluded_pairs,
+            permutation_design=design,
+        )
+
+    projections = [
+        sum(column[index] * centered_values[index] for index in range(len(rows)))
+        for column in basis_columns
+    ]
+    observed_r2 = min(
+        1.0,
+        max(0.0, sum(value * value for value in projections) / total_ss),
+    )
+
+    coefficients = [0.0] * axis_count
+    for projection, sigma, right in zip(projections, singular_values, right_vectors):
+        weight = projection / sigma
+        for axis in range(axis_count):
+            coefficients[axis] += weight * right[axis]
+    norm = sqrt(sum(value * value for value in coefficients))
+    if norm <= 1e-15 or observed_r2 <= 1e-15:
+        observed_r2 = 0.0
+        direction = tuple(0.0 for _ in range(axis_count))
+        arrow = tuple(0.0 for _ in range(axis_count))
+    else:
+        scale = sqrt(observed_r2)
+        direction = tuple(value / norm for value in coefficients)
+        arrow = tuple(value * scale for value in direction)
+
+    def statistic(order: Sequence[int]) -> float:
+        permuted_ss = 0.0
+        for column in basis_columns:
+            dot = 0.0
+            for index, source in enumerate(order):
+                dot += column[index] * centered_values[source]
+            permuted_ss += dot * dot
+        return min(1.0, permuted_ss / total_ss)
+
+    if (
+        design.unique_permutations <= permutations + 1
+        and design.unique_permutations <= 100_000
+    ):
+        exceedances = sum(
+            statistic(order) + 1e-12 >= observed_r2
+            for order in _permitted_index_orders(len(rows), block_values)
+        )
+        evaluated = design.unique_permutations
+        p_value = exceedances / evaluated
+        mode = "exact"
+    else:
+        rng = random.Random(seed)
+        exceedances = sum(
+            statistic(_shuffled_index_order(len(rows), block_values, rng))
+            + 1e-12
+            >= observed_r2
+            for _ in range(permutations)
+        )
+        evaluated = permutations
+        p_value = (exceedances + 1) / (permutations + 1)
+        mode = "monte_carlo"
+
+    return EnvironmentVectorResult(
+        environment_field=environment_field,
+        ordination=ordination,
+        axis_labels=labels,
+        axis_rank=axis_rank,
+        site_count=len(rows),
+        r_squared=observed_r2,
+        direction_coordinates=direction,
+        arrow_coordinates=arrow,
+        p_value=p_value,
+        requested_permutations=permutations,
+        permutations_evaluated=evaluated,
+        permutation_mode=mode,
+        seed=seed,
+        environment_values=environment_pairs,
+        excluded_sites=excluded_pairs,
+        permutation_design=design,
+    )
+
+
+def bray_curtis_pcoa_envfit(
+    communities: Mapping[str, Mapping[str, float]],
+    site_metadata: Mapping[str, Mapping[str, str]],
+    *,
+    environment_fields: Sequence[str],
+    pcoa: PCoAResult | None = None,
+    dimensions: int = 2,
+    permutations: int = 999,
+    seed: int | None = 0,
+    permutation_blocks_by_site: Mapping[str, str] | None = None,
+    permutation_block: str | None = None,
+    alpha: float = 0.05,
+) -> tuple[EnvironmentVectorComparison, ...]:
+    """Fit environmental vectors to Bray-Curtis PCoA scores with Holm correction."""
+
+    if permutations < 99:
+        raise ValueError("envfit permutations must be at least 99")
+    if not 0 < alpha <= 1:
+        raise ValueError("envfit alpha must be greater than 0 and at most 1")
+    fields = [str(field).strip() for field in environment_fields]
+    if not fields or any(not field for field in fields) or len(set(fields)) != len(fields):
+        raise ValueError("envfit environment fields must be non-empty and unique")
+    if permutation_blocks_by_site is None:
+        if permutation_block is not None:
+            raise ValueError(
+                "permutation block metadata are required when a block field is set"
+            )
+    elif not permutation_block:
+        raise ValueError(
+            "a non-empty permutation block field is required with block metadata"
+        )
+
+    ordination = (
+        pcoa
+        if pcoa is not None
+        else bray_curtis_pcoa(communities, dimensions=dimensions)
+    )
+    axis_count = len(ordination.coordinates[0]) if ordination.coordinates else 0
+    if axis_count < 1:
+        raise ValueError("PCoA result must contain at least one axis")
+    axis_labels = tuple(f"pcoa{index}" for index in range(1, axis_count + 1))
+    scores_by_site = dict(zip(ordination.labels, ordination.coordinates))
+
+    comparisons: list[EnvironmentVectorComparison] = []
+    for field in fields:
+        included_sites: list[str] = []
+        included_coords: list[tuple[float, ...]] = []
+        included_values: list[float] = []
+        excluded: list[tuple[str, str]] = []
+        for site in sorted(communities):
+            if sum(float(value) for value in communities[site].values()) <= 0:
+                excluded.append((site, "empty_community"))
+                continue
+            if site not in scores_by_site:
+                excluded.append((site, "missing_ordination_score"))
+                continue
+            if site not in site_metadata:
+                excluded.append((site, "missing_site_metadata"))
+                continue
+            raw_value = site_metadata[site].get(field, "")
+            if not raw_value:
+                excluded.append((site, "missing_environment_value"))
+                continue
+            try:
+                value = float(raw_value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"site '{site}' has a non-numeric value for '{field}'"
+                ) from exc
+            if not isfinite(value):
+                raise ValueError(
+                    f"site '{site}' has a non-finite value for '{field}'"
+                )
+            included_sites.append(site)
+            included_coords.append(scores_by_site[site])
+            included_values.append(value)
+
+        blocks: list[str] | None = None
+        if permutation_blocks_by_site is not None and included_sites:
+            missing = [
+                site
+                for site in included_sites
+                if site not in permutation_blocks_by_site
+                or not str(permutation_blocks_by_site[site])
+            ]
+            if missing:
+                raise ValueError(
+                    "missing permutation block value for included site(s): "
+                    + ", ".join(missing)
+                )
+            blocks = [str(permutation_blocks_by_site[site]) for site in included_sites]
+
+        environment_pairs = tuple(zip(included_sites, included_values))
+        if len(included_sites) < 3:
+            comparisons.append(
+                EnvironmentVectorComparison(
+                    environment_field=field,
+                    axis_labels=axis_labels,
+                    result=None,
+                    permutation_design=None,
+                    environment_values=environment_pairs,
+                    excluded_sites=tuple(excluded),
+                    message=(
+                        f"environmental field '{field}' requires at least three "
+                        "included sites with finite numeric values"
+                    ),
+                    p_value_adjusted=None,
+                    p_adjust_method="holm",
+                    adjustment_family_size=0,
+                    alpha=alpha,
+                )
+            )
+            continue
+
+        try:
+            result = fit_environment_vector(
+                included_coords,
+                included_values,
+                environment_field=field,
+                sites=included_sites,
+                axis_labels=axis_labels,
+                ordination="bray_curtis_pcoa",
+                permutations=permutations,
+                seed=seed,
+                blocks=blocks,
+                permutation_block=permutation_block,
+                excluded_sites=excluded,
+            )
+        except EnvironmentVectorNotComputableError as exc:
+            comparisons.append(
+                EnvironmentVectorComparison(
+                    environment_field=field,
+                    axis_labels=exc.axis_labels,
+                    result=None,
+                    permutation_design=exc.permutation_design,
+                    environment_values=exc.environment_values,
+                    excluded_sites=exc.excluded_sites,
+                    message=str(exc),
+                    p_value_adjusted=None,
+                    p_adjust_method="holm",
+                    adjustment_family_size=0,
+                    alpha=alpha,
+                )
+            )
+        else:
+            comparisons.append(
+                EnvironmentVectorComparison(
+                    environment_field=field,
+                    axis_labels=result.axis_labels,
+                    result=result,
+                    permutation_design=result.permutation_design,
+                    environment_values=result.environment_values,
+                    excluded_sites=result.excluded_sites,
+                    message="",
+                    p_value_adjusted=None,
+                    p_adjust_method="holm",
+                    adjustment_family_size=0,
+                    alpha=alpha,
+                )
+            )
+
+    family_size = len(comparisons)
+    adjusted_values = holm_adjust(
+        [
+            comparison.result.p_value if comparison.result is not None else 1.0
+            for comparison in comparisons
+        ]
+    )
+    for index, (comparison, adjusted) in enumerate(zip(comparisons, adjusted_values)):
+        comparisons[index] = replace(
+            comparison,
+            p_value_adjusted=(adjusted if comparison.result is not None else None),
+            adjustment_family_size=family_size,
+        )
+    return tuple(comparisons)
 
 
 def mantel_test(

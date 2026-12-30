@@ -11,7 +11,7 @@ from itertools import combinations
 from pathlib import Path
 
 from . import __version__
-from .association import bray_curtis_environment_mantel
+from .association import bray_curtis_environment_mantel, bray_curtis_pcoa_envfit
 from .beta import compare_communities
 from .contribution import beta_contributions, lcbd_significance
 from .diversity import calculate_diversity, hill_number
@@ -172,9 +172,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--permutation-block",
         metavar="FIELD",
         help=(
-            "restrict PERMANOVA/PERMDISP labels and Mantel site permutations "
+            "restrict PERMANOVA/PERMDISP labels and Mantel/envfit site permutations "
             "within levels of this site metadata field"
         ),
+    )
+    parser.add_argument(
+        "--envfit-field",
+        action="append",
+        default=[],
+        metavar="FIELD",
+        help=(
+            "fit one continuous metadata vector to Bray-Curtis PCoA scores; "
+            "repeat for multiple fields (Holm-adjusted)"
+        ),
+    )
+    parser.add_argument(
+        "--envfit-permutations",
+        type=int,
+        default=999,
+        metavar="N",
+        help="site permutations per requested envfit field",
+    )
+    parser.add_argument(
+        "--envfit-seed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="random seed for Monte Carlo envfit permutations",
     )
     parser.add_argument(
         "--mantel-field",
@@ -246,6 +270,9 @@ def analyze(
     pairwise_permanova: bool = False,
     pairwise_permdisp: bool = False,
     permutation_block: str | None = None,
+    envfit_fields: list[str] | None = None,
+    envfit_permutations: int = 999,
+    envfit_seed: int | None = 0,
     mantel_fields: list[str] | None = None,
     mantel_method: str = "pearson",
     mantel_alternative: str = "two_sided",
@@ -288,13 +315,27 @@ def analyze(
         raise ValueError("--mantel-field requires --site-metadata")
     if requested_mantel_fields and mantel_permutations < 99:
         raise ValueError("--mantel-permutations must be at least 99")
+    requested_envfit_fields = list(
+        dict.fromkeys(field.strip() for field in (envfit_fields or []) if field.strip())
+    )
+    if envfit_fields and len(requested_envfit_fields) != len(envfit_fields):
+        raise ValueError("envfit metadata fields must be non-empty and unique")
+    if requested_envfit_fields and not site_metadata_path:
+        raise ValueError("--envfit-field requires --site-metadata")
+    if requested_envfit_fields and not pcoa_axes:
+        raise ValueError("--envfit-field requires --pcoa-axes")
+    if requested_envfit_fields and envfit_permutations < 99:
+        raise ValueError("--envfit-permutations must be at least 99")
     if permutation_block and not site_metadata_path:
         raise ValueError("--permutation-block requires --site-metadata")
     if permutation_block and not (
-        permanova_permutations or permdisp_permutations or requested_mantel_fields
+        permanova_permutations
+        or permdisp_permutations
+        or requested_mantel_fields
+        or requested_envfit_fields
     ):
         raise ValueError(
-            "--permutation-block requires PERMANOVA, PERMDISP, or Mantel analysis"
+            "--permutation-block requires PERMANOVA, PERMDISP, Mantel, or envfit analysis"
         )
     effective_permdisp_permutations = permdisp_permutations or permanova_permutations
     sites: list[dict[str, object]] = []
@@ -353,9 +394,10 @@ def analyze(
     ordination: list[dict[str, object]] = []
     ordination_axes: list[dict[str, object]] = []
     ordination_diagnostics: list[dict[str, object]] = []
+    pcoa_result = None
     if pcoa_axes:
-        result = bray_curtis_pcoa(communities, dimensions=pcoa_axes)
-        ordination = result.coordinate_rows()
+        pcoa_result = bray_curtis_pcoa(communities, dimensions=pcoa_axes)
+        ordination = pcoa_result.coordinate_rows()
         for row in ordination:
             site = str(row["site"])
             row.update(
@@ -367,8 +409,8 @@ def analyze(
             if group_by:
                 row["group_by"] = group_by
                 row["group"] = site_metadata.get(site, {}).get(group_by, "")
-        ordination_axes = result.axis_rows()
-        ordination_diagnostics = [result.diagnostic_row(metric="bray_curtis")]
+        ordination_axes = pcoa_result.axis_rows()
+        ordination_diagnostics = [pcoa_result.diagnostic_row(metric="bray_curtis")]
     dataset = summarize_dataset(communities).to_dict()
     non_empty_communities = [
         community
@@ -416,6 +458,12 @@ def analyze(
         "pairwise_permdisp": pairwise_permdisp,
         "pairwise_permdisp_p_adjust_method": ("holm" if pairwise_permdisp else ""),
         "permutation_block": permutation_block or "",
+        "envfit_fields": ",".join(requested_envfit_fields),
+        "envfit_permutations": (
+            envfit_permutations if requested_envfit_fields else 0
+        ),
+        "envfit_seed": envfit_seed if requested_envfit_fields else "",
+        "envfit_p_adjust_method": ("holm" if requested_envfit_fields else ""),
         "mantel_fields": ",".join(requested_mantel_fields),
         "mantel_method": mantel_method if requested_mantel_fields else "",
         "mantel_alternative": (
@@ -456,6 +504,9 @@ def analyze(
     if permutation_block and permutation_block not in known_fields:
         raise ValueError(f"site metadata has no field '{permutation_block}'")
     for field in requested_mantel_fields:
+        if field not in known_fields:
+            raise ValueError(f"site metadata has no field '{field}'")
+    for field in requested_envfit_fields:
         if field not in known_fields:
             raise ValueError(f"site metadata has no field '{field}'")
 
@@ -606,6 +657,30 @@ def analyze(
             for comparison in dispersion_comparisons
             for row in comparison.permutation_block_rows()
         ]
+    envfit: list[dict[str, object]] = []
+    envfit_sites: list[dict[str, object]] = []
+    envfit_blocks: list[dict[str, object]] = []
+    if requested_envfit_fields:
+        vector_comparisons = bray_curtis_pcoa_envfit(
+            communities,
+            site_metadata,
+            environment_fields=requested_envfit_fields,
+            pcoa=pcoa_result,
+            dimensions=pcoa_axes,
+            permutations=envfit_permutations,
+            seed=envfit_seed,
+            permutation_blocks_by_site=blocks_by_site,
+            permutation_block=permutation_block,
+        )
+        envfit = [comparison.to_dict() for comparison in vector_comparisons]
+        envfit_sites = [
+            row for comparison in vector_comparisons for row in comparison.site_rows()
+        ]
+        envfit_blocks = [
+            row
+            for comparison in vector_comparisons
+            for row in comparison.permutation_block_rows()
+        ]
     mantel: list[dict[str, object]] = []
     mantel_sites: list[dict[str, object]] = []
     mantel_distances: list[dict[str, object]] = []
@@ -668,6 +743,9 @@ def analyze(
         "mantel_sites": mantel_sites,
         "mantel_distances": mantel_distances,
         "mantel_blocks": mantel_blocks,
+        "envfit": envfit,
+        "envfit_sites": envfit_sites,
+        "envfit_blocks": envfit_blocks,
     }
 
 
@@ -870,6 +948,12 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("mantel_distances", []))
         + "\n## Mantel permutation blocks\n\n"
         + _markdown_table(report.get("mantel_blocks", []))
+        + "\n## Ordination environmental vectors (envfit)\n\n"
+        + _markdown_table(report.get("envfit", []))
+        + "\n## Environmental vector site audit\n\n"
+        + _markdown_table(report.get("envfit_sites", []))
+        + "\n## Environmental vector permutation blocks\n\n"
+        + _markdown_table(report.get("envfit_blocks", []))
         + "\n_Metrics are calculated by EcoTally. See the project documentation "
         "for formulas and data conventions._\n"
     )
@@ -885,6 +969,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     pairwise_results = report.get("pairwise_permanova") or []
     pairwise_dispersion_results = report.get("pairwise_permdisp") or []
     mantel_results = report.get("mantel") or []
+    envfit_results = report.get("envfit") or []
     permutation_result = permanova or permdisp
     if permutation_result.get("permutation_scheme") == "within_blocks":
         permutation_wording = (
@@ -1049,6 +1134,42 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             f"{mantel['permutations_evaluated']} permutations, "
             f"seed {mantel['seed']}). {mantel_permutation_text}"
         )
+    if envfit_results:
+        computable_vectors = [
+            row for row in envfit_results if row.get("status") == "ok"
+        ]
+        significant_vectors = [
+            row for row in computable_vectors if bool(row.get("significant_adjusted"))
+        ]
+        unavailable_vectors = len(envfit_results) - len(computable_vectors)
+        vector_family_size = int(
+            envfit_results[0].get("adjustment_family_size", len(envfit_results))
+        )
+        lines.append(
+            "Continuous environmental gradients were fitted as linear vectors "
+            "onto the Bray–Curtis PCoA site scores (`envfit`), scaling vector "
+            "lengths by sqrt(R²) and assessing significance via site "
+            f"permutations across a Holm-adjusted family of {vector_family_size} "
+            f"requested field(s) ({len(computable_vectors)} computable; alpha = 0.05). "
+            "Direction cosines, arrow coordinates, raw and Holm-adjusted p-values, "
+            "and site exclusions are exported in `envfit.csv` and `envfit_sites.csv`."
+        )
+        if significant_vectors:
+            lines.append(
+                "Environmental vectors meeting the Holm-adjusted 0.05 threshold were "
+                + "; ".join(
+                    f"`{row['environment_field']}` "
+                    f"(R² = {float(row['r_squared']):.4g}, "
+                    f"adjusted p = {float(row['p_value_adjusted']):.4g})"
+                    for row in significant_vectors
+                )
+                + "."
+            )
+        if unavailable_vectors:
+            lines.append(
+                f"{unavailable_vectors} requested environmental vector(s) were "
+                "not computable and remain visible with reasons in `envfit.csv`."
+            )
     lines.extend(
         (
             "",
@@ -1093,6 +1214,16 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 f"{metadata.get('mantel_permutations', 0)}"
             ),
             f"- Mantel seed: {metadata.get('mantel_seed', '')}",
+            f"- Envfit fields: {metadata.get('envfit_fields', '')}",
+            (
+                "- Envfit permutations requested: "
+                f"{metadata.get('envfit_permutations', 0)}"
+            ),
+            f"- Envfit seed: {metadata.get('envfit_seed', '')}",
+            (
+                "- Envfit p adjustment: "
+                f"{metadata.get('envfit_p_adjust_method', '')}"
+            ),
             "",
             "## Reporting cautions",
             "",
@@ -1141,6 +1272,12 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             (
                 "- P-values for multiple requested environmental fields are "
                 "not multiplicity-adjusted; treat such scans as exploratory."
+            ),
+            (
+                "- Fitted environmental vectors (`envfit`) assume linear trends "
+                "within the selected PCoA axes and inherit any distortion from "
+                "excluded or negative axes; treat Holm-adjusted p-values as "
+                "exploratory ordination summaries rather than causal proof."
             ),
             "- Do not interpret observational group differences as causal effects.",
             "",
@@ -1207,6 +1344,9 @@ def main(argv: list[str] | None = None) -> int:
             pairwise_permanova=args.pairwise_permanova,
             pairwise_permdisp=args.pairwise_permdisp,
             permutation_block=args.permutation_block,
+            envfit_fields=args.envfit_field,
+            envfit_permutations=args.envfit_permutations,
+            envfit_seed=args.envfit_seed,
             mantel_fields=args.mantel_field,
             mantel_method=args.mantel_method,
             mantel_alternative=args.mantel_alternative,

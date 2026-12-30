@@ -842,6 +842,65 @@ class IoAndCliTests(unittest.TestCase):
         )
         self.assertEqual(read_communities_csv(trailing_blank), {"s1": {"oak": 4.0}})
 
+    def test_cli_envfit_exports_bundle_vectors_methods_and_svg(self):
+        root = Path(__file__).parents[1]
+        observations = root / "examples" / "three-habitats.csv"
+        metadata = root / "examples" / "three-habitats-metadata.csv"
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        bundle_dir = Path(directory.name) / "envfit-bundle"
+        code = main(
+            [
+                str(observations),
+                "--site-metadata",
+                str(metadata),
+                "--group-by",
+                "habitat",
+                "--pcoa-axes",
+                "2",
+                "--permutation-block",
+                "transect",
+                "--envfit-field",
+                "elevation_m",
+                "--envfit-permutations",
+                "99",
+                "--format",
+                "bundle",
+                "-o",
+                str(bundle_dir),
+            ]
+        )
+        self.assertEqual(code, 0)
+        report = json.loads((bundle_dir / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["metadata"][0]["envfit_fields"], "elevation_m")
+        self.assertEqual(len(report["envfit"]), 1)
+        self.assertEqual(report["envfit"][0]["status"], "ok")
+        self.assertEqual(report["envfit"][0]["permutation_scheme"], "within_blocks")
+        self.assertTrue((bundle_dir / "envfit.csv").is_file())
+        self.assertTrue((bundle_dir / "envfit_sites.csv").is_file())
+        self.assertTrue((bundle_dir / "envfit_blocks.csv").is_file())
+        methods = (bundle_dir / "methods.md").read_text(encoding="utf-8")
+        self.assertIn("envfit", methods)
+        self.assertIn("Holm-adjusted", methods)
+        svg = (bundle_dir / "ordination.svg").read_text(encoding="utf-8")
+        self.assertIn('id="envfit-arrow"', svg)
+        self.assertIn("elevation_m", svg)
+
+        # Requires --pcoa-axes
+        errors = StringIO()
+        with redirect_stderr(errors):
+            bad_code = main(
+                [
+                    str(observations),
+                    "--site-metadata",
+                    str(metadata),
+                    "--envfit-field",
+                    "elevation_m",
+                ]
+            )
+        self.assertEqual(bad_code, 2)
+        self.assertIn("--pcoa-axes", errors.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -119,6 +119,9 @@ def analysis_options(
                     "mantel_alternative": "two_sided",
                     "mantel_permutations": 999,
                     "mantel_seed": 0,
+                    "envfit_fields": [environment_field],
+                    "envfit_permutations": 999,
+                    "envfit_seed": 0,
                 }
             )
     return options
@@ -260,6 +263,24 @@ def group_inference_summary_text(
             f"{threshold_text}{block_text}。这表示距离矩阵关联，不是响应斜率或"
             "因果机制。"
         )
+    envfit_rows = report.get("envfit") or []
+    if envfit_rows:
+        vector = envfit_rows[0]
+        if vector.get("status") == "ok":
+            adjusted_p = float(vector["p_value_adjusted"])
+            threshold_text = (
+                "达到 0.05 阈值" if adjusted_p <= 0.05 else "未达到 0.05 阈值"
+            )
+            summaries.append(
+                f"排序向量：{vector['environment_field']} 在 PCoA 平面上的拟合 "
+                f"R²={float(vector['r_squared']):.3g}，Holm 校正 p={adjusted_p:.3g}，"
+                f"{threshold_text}；箭头已叠加在 PCoA SVG 图中，仅反映线性趋势。"
+            )
+        else:
+            summaries.append(
+                f"排序向量：{vector.get('environment_field', '环境变量')} "
+                f"无法拟合环境向量（{vector.get('message', '数据或设计不足')}）。"
+            )
     return "\n".join(summaries)
 
 

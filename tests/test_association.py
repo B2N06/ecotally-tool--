@@ -3,9 +3,13 @@ from itertools import permutations
 from math import sqrt
 
 from ecotally.association import (
+    EnvironmentVectorNotComputableError,
     bray_curtis_environment_mantel,
+    bray_curtis_pcoa_envfit,
+    fit_environment_vector,
     mantel_test,
 )
+from ecotally.inference import holm_adjust
 
 
 class MantelAssociationTests(unittest.TestCase):
@@ -191,6 +195,149 @@ class MantelAssociationTests(unittest.TestCase):
                 permutations=99,
                 blocks=["a", "b", "c"],
                 permutation_block="plot",
+            )
+
+
+class EnvironmentVectorTests(unittest.TestCase):
+    def test_exact_linear_gradient_direction_and_exact_enumeration(self):
+        # 5 sites in 2D: y = 3*x1 + 4*x2 (exact direction (0.6, 0.8), R² = 1).
+        coords = [
+            (-2.0, -1.0),
+            (-1.0, 2.0),
+            (0.0, 0.0),
+            (1.0, -2.0),
+            (2.0, 1.0),
+        ]
+        values = [3.0 * x + 4.0 * y for x, y in coords]
+        result = fit_environment_vector(
+            coords,
+            values,
+            environment_field="elevation",
+            sites=["s1", "s2", "s3", "s4", "s5"],
+            permutations=120,
+        )
+        self.assertEqual(result.axis_rank, 2)
+        self.assertAlmostEqual(result.r_squared, 1.0, places=12)
+        self.assertAlmostEqual(result.direction_coordinates[0], 0.6, places=12)
+        self.assertAlmostEqual(result.direction_coordinates[1], 0.8, places=12)
+        self.assertAlmostEqual(result.arrow_coordinates[0], 0.6, places=12)
+        self.assertAlmostEqual(result.arrow_coordinates[1], 0.8, places=12)
+        self.assertEqual(result.permutation_mode, "exact")
+        self.assertEqual(result.permutations_evaluated, 120)
+
+        # Independent exact enumeration of R² across all 5! = 120 permutations.
+        def ols_r2(y_vals):
+            n = len(coords)
+            x1 = [c[0] for c in coords]
+            x2 = [c[1] for c in coords]
+            y_mean = sum(y_vals) / n
+            yc = [v - y_mean for v in y_vals]
+            # coords are centered and orthogonal: sum(x1)=0, sum(x2)=0, sum(x1*x2)=0
+            b1 = sum(a * b for a, b in zip(x1, yc)) / sum(a * a for a in x1)
+            b2 = sum(a * b for a, b in zip(x2, yc)) / sum(a * a for a in x2)
+            fitted_ss = sum((b1 * a + b2 * c) ** 2 for a, c in zip(x1, x2))
+            return fitted_ss / sum(v * v for v in yc)
+
+        exceedances = sum(
+            ols_r2([values[index] for index in order]) + 1e-12 >= 1.0
+            for order in permutations(range(5))
+        )
+        self.assertAlmostEqual(result.p_value, exceedances / 120)
+
+    def test_handles_rank_deficient_and_orthogonal_vectors(self):
+        # Second axis is identically zero (rank 1).
+        coords = [(-2.0, 0.0), (-1.0, 0.0), (1.0, 0.0), (2.0, 0.0)]
+        result = fit_environment_vector(
+            coords,
+            [10.0, 20.0, 40.0, 50.0],
+            environment_field="slope",
+            permutations=99,
+        )
+        self.assertEqual(result.axis_rank, 1)
+        self.assertAlmostEqual(result.r_squared, 1.0, places=12)
+        self.assertAlmostEqual(result.direction_coordinates[0], 1.0, places=12)
+        self.assertAlmostEqual(result.direction_coordinates[1], 0.0, places=12)
+
+        # Zero correlation (symmetric values orthogonal to linear coordinate).
+        ortho = fit_environment_vector(
+            coords,
+            [1.0, -1.0, -1.0, 1.0],
+            environment_field="flat_corr",
+            permutations=99,
+        )
+        self.assertEqual(ortho.r_squared, 0.0)
+        self.assertEqual(ortho.direction_coordinates, (0.0, 0.0))
+        self.assertEqual(ortho.arrow_coordinates, (0.0, 0.0))
+        self.assertEqual(ortho.p_value, 1.0)
+
+    def test_bray_curtis_pcoa_envfit_holm_family_and_not_computable(self):
+        communities = {
+            "s1": {"a": 10, "b": 0, "c": 0},
+            "s2": {"a": 8, "b": 2, "c": 0},
+            "s3": {"a": 4, "b": 6, "c": 0},
+            "s4": {"a": 1, "b": 8, "c": 1},
+            "s5": {"a": 0, "b": 3, "c": 7},
+            "s6": {"a": 0, "b": 0, "c": 10},
+            "empty": {"a": 0, "b": 0, "c": 0},
+        }
+        metadata = {
+            "s1": {"elevation": "100", "moisture": "50", "constant": "5", "pair": "p1"},
+            "s2": {"elevation": "120", "moisture": "40", "constant": "5", "pair": "p1"},
+            "s3": {"elevation": "150", "moisture": "65", "constant": "5", "pair": "p2"},
+            "s4": {"elevation": "180", "moisture": "35", "constant": "5", "pair": "p2"},
+            "s5": {"elevation": "210", "moisture": "55", "constant": "5", "pair": "p3"},
+            "s6": {"elevation": "240", "moisture": "45", "constant": "5", "pair": "p3"},
+        }
+        pairs = {site: values["pair"] for site, values in metadata.items()}
+        comparisons = bray_curtis_pcoa_envfit(
+            communities,
+            metadata,
+            environment_fields=["elevation", "moisture", "constant"],
+            permutations=99,
+            seed=0,
+            permutation_blocks_by_site=pairs,
+            permutation_block="pair",
+        )
+        self.assertEqual(len(comparisons), 3)
+        rows = [comparison.to_dict() for comparison in comparisons]
+        self.assertEqual(rows[0]["status"], "ok")
+        self.assertEqual(rows[1]["status"], "ok")
+        self.assertEqual(rows[2]["status"], "not_computable")
+        self.assertEqual(rows[2]["p_value_raw"], "")
+        self.assertEqual(rows[2]["p_value_adjusted"], "")
+        self.assertTrue(all(row["adjustment_family_size"] == 3 for row in rows))
+        self.assertEqual(rows[0]["permutations_evaluated"], 8)
+        self.assertEqual(rows[0]["permutation_scheme"], "within_blocks")
+        # Verify conservative Holm adjustment treats the not_computable field as p=1.
+        expected_adjusted = holm_adjust(
+            [float(rows[0]["p_value_raw"]), float(rows[1]["p_value_raw"]), 1.0]
+        )
+        self.assertAlmostEqual(float(rows[0]["p_value_adjusted"]), expected_adjusted[0])
+        self.assertAlmostEqual(float(rows[1]["p_value_adjusted"]), expected_adjusted[1])
+        # Verify empty site is audited as excluded.
+        site_audit = comparisons[0].site_rows()
+        excluded = [row for row in site_audit if row["status"] == "excluded"]
+        self.assertEqual(len(excluded), 1)
+        self.assertEqual(excluded[0]["site"], "empty")
+        self.assertEqual(excluded[0]["reason"], "empty_community")
+        self.assertEqual(len(comparisons[0].permutation_block_rows()), 3)
+
+    def test_fit_environment_vector_rejects_underdetermined_and_constant(self):
+        coords = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
+        with self.assertRaises(EnvironmentVectorNotComputableError):
+            fit_environment_vector(
+                coords,
+                [1.0, 2.0, 3.0],
+                environment_field="too_few",
+                permutations=99,
+            )
+        coords4 = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+        with self.assertRaises(EnvironmentVectorNotComputableError):
+            fit_environment_vector(
+                coords4,
+                [5.0, 5.0, 5.0, 5.0],
+                environment_field="const",
+                permutations=99,
             )
 
 

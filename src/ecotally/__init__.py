@@ -3,9 +3,14 @@
 __version__ = "0.33.0"
 
 from .association import (
+    EnvironmentVectorComparison,
+    EnvironmentVectorNotComputableError,
+    EnvironmentVectorResult,
     MantelResult,
     MatrixPermutationDesign,
     bray_curtis_environment_mantel,
+    bray_curtis_pcoa_envfit,
+    fit_environment_vector,
     mantel_test,
 )
 from .beta import PairwiseResult, compare_communities
@@ -61,8 +66,13 @@ __all__ = [
     "FunctionalResult",
     "calculate_functional_diversity",
     "standardize_traits",
+    "EnvironmentVectorComparison",
+    "EnvironmentVectorNotComputableError",
+    "EnvironmentVectorResult",
     "MantelResult",
     "MatrixPermutationDesign",
+    "fit_environment_vector",
+    "bray_curtis_pcoa_envfit",
     "mantel_test",
     "bray_curtis_environment_mantel",
     "beta_contributions",

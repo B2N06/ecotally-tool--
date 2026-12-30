@@ -8,7 +8,10 @@ def _self_test() -> int:
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
-    from ecotally.association import bray_curtis_environment_mantel
+    from ecotally.association import (
+        bray_curtis_environment_mantel,
+        bray_curtis_pcoa_envfit,
+    )
     from ecotally.cli import analyze
     from ecotally.desktop import analysis_options
     from ecotally.inference import (
@@ -84,6 +87,22 @@ def _self_test() -> int:
         or association.permutations_evaluated != 8
     ):
         raise RuntimeError("Packaged Mantel self-test returned unexpected results")
+    vectors = bray_curtis_pcoa_envfit(
+        communities,
+        metadata,
+        environment_fields=["elevation"],
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    vector_row = vectors[0].to_dict()
+    if (
+        len(vectors) != 1
+        or vector_row["status"] != "ok"
+        or vector_row["adjustment_family_size"] != 1
+        or vector_row["permutations_evaluated"] != 8
+    ):
+        raise RuntimeError("Packaged envfit self-test returned unexpected results")
     pairwise = pairwise_bray_curtis_permanova(
         communities,
         groups,

@@ -78,6 +78,46 @@ class OrdinationSvgTests(unittest.TestCase):
         self.assertGreater(int(root.attrib["height"]), 640)
         self.assertIn('text-anchor="end"', svg)
 
+    def test_svg_overlays_envfit_vectors_when_present(self):
+        report = {
+            "ordination": [
+                {"site": "s1", "pcoa1": -0.5, "pcoa2": -0.2, "group_by": "h", "group": "A"},
+                {"site": "s2", "pcoa1": -0.2, "pcoa2": 0.4, "group_by": "h", "group": "A"},
+                {"site": "s3", "pcoa1": 0.3, "pcoa2": -0.3, "group_by": "h", "group": "B"},
+                {"site": "s4", "pcoa1": 0.4, "pcoa2": 0.1, "group_by": "h", "group": "B"},
+            ],
+            "ordination_axes": [
+                {"proportion_explained": 0.75},
+                {"proportion_explained": 0.25},
+            ],
+            "envfit": [
+                {
+                    "environment_field": "elevation_m",
+                    "status": "ok",
+                    "r_squared": 0.86,
+                    "pcoa1_arrow": 0.82,
+                    "pcoa2_arrow": 0.43,
+                    "significant_adjusted": True,
+                },
+                {
+                    "environment_field": "constant_col",
+                    "status": "not_computable",
+                    "r_squared": "",
+                    "pcoa1_arrow": "",
+                    "pcoa2_arrow": "",
+                    "significant_adjusted": "",
+                },
+            ],
+        }
+        svg = render_ordination_svg(report)
+        root = ElementTree.fromstring(svg)
+        self.assertTrue(root.tag.endswith("svg"))
+        self.assertIn('id="envfit-arrow"', svg)
+        self.assertIn("elevation_m (R²=0.86)", svg)
+        self.assertIn("Env. vectors", svg)
+        self.assertIn("Vectors scaled by √R²", svg)
+        self.assertNotIn("constant_col", svg)
+
 
 if __name__ == "__main__":
     unittest.main()

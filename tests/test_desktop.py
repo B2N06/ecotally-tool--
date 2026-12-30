@@ -91,6 +91,8 @@ class DesktopLogicTests(unittest.TestCase):
         self.assertEqual(options["permutation_block"], "transect")
         self.assertEqual(options["mantel_fields"], ["elevation_m"])
         self.assertEqual(options["mantel_method"], "spearman")
+        self.assertEqual(options["envfit_fields"], ["elevation_m"])
+        self.assertEqual(options["envfit_permutations"], 999)
         self.assertEqual(
             suggest_metadata_fields(["year", "transect", "habitat"]),
             ("habitat", "transect"),
@@ -221,6 +223,14 @@ class DesktopLogicTests(unittest.TestCase):
                         "permutation_block": "transect",
                     }
                 ],
+                "envfit": [
+                    {
+                        "environment_field": "elevation_m",
+                        "status": "ok",
+                        "r_squared": 0.85,
+                        "p_value_adjusted": 0.02,
+                    }
+                ],
             }
         )
         self.assertIn("达到常用的 0.05", summary)
@@ -233,6 +243,8 @@ class DesktopLogicTests(unittest.TestCase):
         self.assertIn("离散度不等", summary)
         self.assertIn("Mantel r=0.7", summary)
         self.assertIn("不是响应斜率", summary)
+        self.assertIn("排序向量", summary)
+        self.assertIn("R²=0.85", summary)
 
     def test_stale_analysis_callbacks_are_ignored_after_reset(self):
         app = EcoTallyDesktop.__new__(EcoTallyDesktop)
