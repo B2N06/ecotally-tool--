@@ -24,7 +24,8 @@
 
 EcoTally 是一个轻量、透明、可复现的开源群落生态学工具。它读取物种丰度
 数据，生成 α、β、γ 多样性、采样完整度、稀释曲线、功能多样性、PCoA、
-PERMANOVA、Holm 校正的两两 PERMANOVA/两两 PERMDISP 和数据质量报告。核心功能只依赖
+PERMANOVA、centroid/空间中位数 PERMDISP、Holm 校正的两两检验、
+环境向量拟合（`envfit`）、Mantel 关联和数据质量报告。核心功能只依赖
 Python 标准库，便于审计计算过程和长期保存工作流。
 
 ## Windows 桌面版
@@ -109,8 +110,10 @@ python -m ecotally examples/observations.csv \
 python -m ecotally examples/three-habitats.csv \
   --site-metadata examples/three-habitats-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --permdisp-center median \
   --pairwise-permanova --pairwise-permdisp \
   --permutation-block transect \
+  --envfit-field elevation_m \
   --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
 ```

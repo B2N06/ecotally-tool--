@@ -1,18 +1,16 @@
-# EcoTally 0.33.0
+# EcoTally 0.34.0
 
-EcoTally 0.33.0 adds a matching dispersion diagnostic for every post-hoc group
-comparison. Pairwise centroid PERMDISP rebuilds the Bray-Curtis subset and
-restricted permutation design for each pair, then adjusts its complete
-hypothesis family with Holm's procedure. Pair-specific F statistics, raw and
-adjusted p-values, group summaries, site-to-centroid distances, block audits,
-and non-computable reasons remain available for manuscript review. A
-significant result warns about unequal spread; it does not prove different
-group centroids.
+EcoTally 0.34.0 adds Holm-adjusted PCoA environmental vector fitting (`envfit`)
+with `sqrt(R²)`-scaled SVG arrow overlays, adds spatial-median PERMDISP
+(`--permdisp-center median`) alongside centroid PERMDISP for omnibus and
+pairwise dispersion diagnostics, hardens numerical/I/O/Markdown/desktop edge
+cases (including large-sample rarefaction overflow protection), and speeds up
+permutation loops.
 
 ## Windows download
 
 Download `EcoTally.exe` for the single-file desktop app, or
-`EcoTally-Windows-x64-v0.33.0.zip` for the app together with Chinese and
+`EcoTally-Windows-x64-v0.34.0.zip` for the app together with Chinese and
 English instructions, methods, validation notes, citation metadata, and
 example data. The files are not Authenticode-signed, so Windows SmartScreen may
 show “unknown publisher.” Verify the matching `.sha256` asset instead of
@@ -41,13 +39,14 @@ disabling Windows security.
   partitioning, LCBD, SCBD, and LCBD permutation tests.
 - Multivariate composition: Bray-Curtis PCoA and one-way PERMANOVA with exact
   small-sample or fixed-seed Monte Carlo label permutations, paired with
-  centroid PERMDISP and detailed dispersion tables. Label permutations may be
-  unrestricted or constrained within metadata-defined blocks. Optional
-  pairwise PERMANOVA and pairwise PERMDISP each use a separate complete Holm
-  family and export exchangeability audits for every pair.
+  centroid or spatial-median PERMDISP and detailed dispersion tables. Label
+  permutations may be unrestricted or constrained within metadata-defined
+  blocks. Optional pairwise PERMANOVA and pairwise PERMDISP each use a separate
+  complete Holm family and export exchangeability audits for every pair.
 - Community-environment association: Pearson or Spearman Mantel tests with
-  two-sided, greater, or less alternatives; exact or fixed-seed row/column
-  permutations; value, exclusion, pair-distance, and block audits.
+  two-sided, greater, or less alternatives; Holm-adjusted PCoA environmental
+  vector fitting (`envfit`) with `sqrt(R²)`-scaled SVG arrow overlays; exact or
+  fixed-seed permutations; value, exclusion, pair-distance, and block audits.
 - Dataset summaries: alpha-beta-gamma partitioning, occupancy,
   rank-abundance data, standardized richness, and metadata-driven groups.
 - Functional diversity: trait coverage, community-weighted means, functional
@@ -83,8 +82,10 @@ EcoTally does not infer detectability, causal effects, taxonomic correctness,
 or sampling-design validity. Functional Euclidean distances require
 appropriate trait scaling. Restricted permutations control label exchange but
 do not fit a block effect, remove autocorrelation, or replace a multilevel
-repeated-measures model. PERMDISP currently uses centroids on positive PCoA
-axes rather than a spatial median. Mantel association is not a regression
+repeated-measures model. PERMDISP supports both centroid (default) and spatial-median centers on
+positive PCoA axes. Fitted environmental vectors (`envfit`) assume linear
+trends in the selected PCoA axes and are exploratory summaries rather than
+causal proof. Mantel association is not a regression
 slope, causal effect, or correction for spatial/temporal autocorrelation;
 multiple requested fields are not multiplicity-adjusted. Partial Mantel is not
 implemented. Pairwise PERMANOVA remains sensitive to dispersion and should

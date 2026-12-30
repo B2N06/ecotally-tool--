@@ -59,7 +59,12 @@ unequal spread, and untestable pairs remain visible with a reason.
 Mantel tests relate Bray-Curtis community dissimilarity to absolute differences
 in numeric environmental metadata using Pearson or Spearman correlation,
 whole-site row/column permutations, explicit exclusions, and the same optional
-within-block restriction.
+within-block restriction. Environmental vector fitting (`envfit`) projects
+continuous numeric metadata linearly onto Bray-Curtis PCoA scores with
+Holm-adjusted permutation p-values and `sqrt(R²)`-scaled arrows overlaid on
+`ordination.svg`. PERMDISP supports both centroid (default) and spatial-median
+(`--permdisp-center median`) group centers for omnibus and pairwise dispersion
+diagnostics.
 
 ## Windows desktop app
 
@@ -237,8 +242,10 @@ Test whether replicated habitats differ in their full community composition:
 python -m ecotally examples/three-habitats.csv \
   --site-metadata examples/three-habitats-metadata.csv --group-by habitat \
   --pcoa-axes 2 --permanova-permutations 999 --permanova-seed 0 \
+  --permdisp-center median \
   --pairwise-permanova --pairwise-permdisp \
   --permutation-block transect \
+  --envfit-field elevation_m \
   --mantel-field elevation_m --mantel-method spearman \
   --format bundle -o paper-analysis
 ```

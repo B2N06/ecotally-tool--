@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.34.0 - 2026-12-30
+
+- Add Holm-adjusted ordination environmental vector fitting (`envfit`) onto
+  Bray-Curtis PCoA site scores (`fit_environment_vector`,
+  `bray_curtis_pcoa_envfit`, CLI `--envfit-field`), supporting exact
+  enumeration, fixed-seed Monte Carlo, optional within-block permutations,
+  rank-deficient axes, explicit `not_computable` rows, and site/block audits.
+- Overlay fitted environmental vectors scaled by `sqrt(R²)` onto PCoA SVG
+  plots (`ordination.svg`), with dynamic legend sizing and edge-safe labels.
+- Add spatial-median PERMDISP (`center="median"`, CLI
+  `--permdisp-center median`) alongside centroid PERMDISP for omnibus and
+  pairwise dispersion diagnostics using a scale-invariant Vardi–Zhang
+  Weiszfeld solver.
+- Fix large-sample `OverflowError` in `expected_richness` via log-gamma /
+  `expm1` evaluation when total abundance exceeds 1,000 individuals.
+- Fix Markdown table column loss when the first row omits fields (such as an
+  empty leading site or trait coverage rows) and escape cell delimiters.
+- Fix continuous abundances whose site totals happen to be integers from
+  triggering integer-only rarefaction crashes in `analyze()`.
+- Fix missing negative/non-finite abundance validation in
+  `lcbd_significance` and `calculate_functional_diversity`, reject duplicate
+  CSV headers and non-finite trait values in `io.py`, and skip blank CSV rows.
+- Speed up PERMANOVA, PERMDISP, and LCBD permutation loops by precomputing
+  permutation-invariant quantities outside the randomization loop, and reduce
+  bootstrap memory footprint using cumulative weights.
+- Harden the desktop workflow against stale background-thread callbacks after
+  reset, add a vertical scrollbar on the results table, add clear buttons for
+  optional trait/metadata tables, and surface friendly export errors.
+
 ## 0.33.0 - 2026-08-24
 
 - Add optional post-hoc centroid PERMDISP for every unordered group pair so

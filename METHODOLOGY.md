@@ -143,10 +143,15 @@ and exchangeability limitations as the omnibus PERMANOVA.
 
 ## Homogeneity of multivariate dispersion (PERMDISP)
 
-Centroid-based PERMDISP is calculated from the same Bray-Curtis matrix and
-group labels as PERMANOVA. EcoTally retains every positive PCoA axis and
-calculates each site's Euclidean distance `zᵢ` to its group centroid. A
-one-way ANOVA on those distances gives:
+Centroid-based (`center = "centroid"`, default) and spatial-median
+(`center = "median"`) PERMDISP are calculated from the same Bray-Curtis matrix
+and group labels as PERMANOVA. EcoTally retains every positive PCoA axis and
+calculates each site's Euclidean distance `zᵢ` to its group center. For
+`center = "centroid"`, the group center is the arithmetic mean coordinate; for
+`center = "median"`, the group center is the Euclidean spatial ($L_1$) median
+minimizing `Σᵢ ||xᵢ - m||₂`, computed with the scale-invariant modified
+Weiszfeld iteration of Vardi & Zhang (2000). A one-way ANOVA on those distances
+gives:
 
 - `SS_between = Σgroups n_group (mean(z_group) - mean(z))²`;
 - `SS_within = Σgroups Σi in group (zᵢ - mean(z_group))²`;
@@ -187,6 +192,28 @@ stay blank with an explicit reason. The adjusted value is used for
 `significant_adjusted`. A significant pairwise PERMDISP result concerns
 unequal spread only. It is a caution for the corresponding location test, not
 evidence that the two group centroids differ.
+
+## Ordination environmental vector fitting (envfit)
+
+For each requested numeric site-metadata field, EcoTally subsets non-empty
+sites with finite metadata values and fits the environmental gradient onto the
+selected Bray–Curtis PCoA axes via ordinary least squares with an intercept
+(minimum-norm pseudoinverse via eigendecomposition of the centered Gram matrix
+when axes are rank-deficient). The squared multiple correlation `R²` equals the
+proportion of centered environmental variance captured by the ordination
+subspace. Unit direction cosines point along the normalized regression gradient,
+and exported arrow coordinates scale that direction by `sqrt(R²)`.
+
+Significance is assessed by permuting site environmental values (unrestricted
+or within `--permutation-block` levels) while holding the ordination
+coordinates fixed, using exact enumeration when feasible (`≤ permutations + 1`
+and `≤ 100,000`) and fixed-seed Monte Carlo `(b+1)/(B+1)` otherwise. All
+requested fields form one conservative Holm adjustment family; fields with too
+few sites (`n ≤ axis_rank + 1`), zero environmental variance, degenerate axes,
+or non-exchangeable block subsets remain visible as `not_computable` rows with
+blank p-values and count as non-rejected in the Holm family. Fitted vectors
+summarize linear trends in the chosen ordination projection and do not imply
+causality or capture unimodal/nonlinear responses.
 
 ## Community-environment Mantel association
 
@@ -254,3 +281,6 @@ Method references:
 - Mantel, N. (1967). *Cancer Research*, 27, 209–220.
 - Holm, S. (1979). *Scandinavian Journal of Statistics*, 6, 65–70.
 - Borcard, D. & Legendre, P. (2012). *Ecology*, 93, 1473–1481.
+- Vardi, Y. & Zhang, C.-H. (2000). The multivariate L1-median and associated
+  data depth. *PNAS*, 97(4), 1423–1426.
+  https://doi.org/10.1073/pnas.97.4.1423

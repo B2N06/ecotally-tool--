@@ -1,6 +1,6 @@
 """Small, transparent tools for community ecology."""
 
-__version__ = "0.33.0"
+__version__ = "0.34.0"
 
 from .association import (
     EnvironmentVectorComparison,

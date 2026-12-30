@@ -17,6 +17,21 @@ traceable.
 | [QIIME 2 diversity](https://library.qiime2.org/plugins/qiime2/q2-diversity/overview) | Metadata-driven pipelines, many ecological and phylogenetic distances, rarefaction, PCoA, Mantel, PERMANOVA, PERMDISP, and pairwise group tests | Retain metadata-first group analysis and self-describing artifacts; plan adjusted pairwise tests and more distances without copying a plugin-heavy workflow |
 | [iNEXT](https://github.com/JohnsonHsieh/iNEXT) | Sample-size- and coverage-based rarefaction/extrapolation for Hill numbers q = 0, 1, and 2 with bootstrap intervals | Preserve exact observed-sample rarefaction; add coverage-based standardization and clearly labeled extrapolation in a later validated release |
 
+## Improvement delivered in 0.34.0
+
+EcoTally now closes two high-priority gaps identified from `vegan`:
+
+- **Ordination environmental vector fitting (`envfit`)**: fits continuous
+  environmental metadata linearly onto Bray-Curtis PCoA scores with exact or
+  fixed-seed Monte Carlo site permutations, optional within-block restrictions,
+  a complete conservative Holm adjustment family, explicit `not_computable`
+  rows, site/block audits, and `sqrt(R²)`-scaled arrow overlays in
+  `ordination.svg`.
+- **Spatial-median PERMDISP (`center="median"`)**: complements centroid
+  PERMDISP for both omnibus and pairwise dispersion diagnostics using a
+  scale-invariant Vardi–Zhang Weiszfeld solver, recording `center="median"` and
+  median-distance columns explicitly so centroid results remain untouched.
+
 ## Improvement delivered in 0.33.0
 
 Every post-hoc pairwise PERMANOVA can now be accompanied by a pairwise
@@ -91,10 +106,11 @@ explicit method label rather than silently changing old results.
 
 ## Prioritized gaps
 
-1. Spatial-median PERMDISP and an explicitly named negative-axis correction.
+1. Explicitly named negative-axis corrections (such as Lingoes/Cailliez) for
+   PCoA and PERMDISP.
 2. Planned-contrast support and richer repeated-measures models.
-3. Environmental vector fitting and constrained ordination support beyond
-   simple Mantel association.
+3. Constrained ordination (db-RDA/CCA) and spatial distance-decay analysis
+   beyond Mantel and `envfit`.
 4. Coverage-based rarefaction/extrapolation for Hill q = 0, 1, and 2.
 5. Additional ecological and phylogenetic distance measures.
 

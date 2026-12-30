@@ -3,6 +3,44 @@
 EcoTally keeps the production runtime dependency-light, but release validation
 uses independent numerical implementations when available.
 
+## EcoTally 0.34.0
+
+Validation date: 2026-12-30.
+
+### Ordination environmental vector fitting (`envfit`)
+
+Sixty randomized ordination matrices spanning 1–4 axes and 3–14 sites, including
+zero-axis and collinear rank-deficient cases, were cross-checked against
+`numpy.linalg.lstsq`:
+
+- maximum absolute `R²` error: `1.796e-14`;
+- maximum absolute direction-cosine error: `2.938e-13`;
+- maximum absolute arrow-coordinate error: `1.056e-13`.
+
+Permanent unit tests independently enumerate all `5! = 120` permutations for an
+exact 2D linear gradient (`y = 3x₁ + 4x₂`, direction `(0.6, 0.8)`, `R² = 1`),
+check rank-deficient and orthogonal zero-correlation cases, verify Holm family
+bookkeeping with `not_computable` constant fields, and verify the packaged
+three-habitat example (`elevation_m` with `transect` blocks: `R² = 0.9877`,
+exact `216` permutations, `p = 3/216 = 0.01389`).
+
+### Spatial-median PERMDISP
+
+Fifty randomized 2D–5D point clouds (3–12 points, including duplicate points)
+were verified against the subgradient KKT optimality condition
+`||Σ (xᵢ - m) / ||xᵢ - m||||₂ ≤ η(m)` and point-ordering invariance:
+
+- maximum KKT optimality residual: `1.359e-11`;
+- maximum point-order difference: `2.665e-15`;
+- scale-invariance difference on the 6-site scikit-bio distance matrix scaled
+  by `10⁻⁸` (`F = 1.03295802`): `2.665e-15`.
+
+Permanent regression tests additionally verify exact 1D odd medians, symmetric
+1D even medians, obtuse Fermat–Torricelli vertex medians, pairwise
+spatial-median PERMDISP agreement with direct two-group calls, and large-count
+rarefaction (`N = 2000, m = 1000`, maximum error vs exact rational `Fraction`:
+`8.686e-13`).
+
 ## EcoTally 0.33.0
 
 Validation date: 2026-08-24.
