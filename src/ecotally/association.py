@@ -8,9 +8,9 @@ from itertools import permutations as ordered_permutations
 from math import factorial, isfinite, sqrt
 from typing import Iterator, Mapping, Sequence
 
-from .beta import compare_communities
+from .beta import community_dissimilarity, normalize_dissimilarity_metric
 from .inference import holm_adjust
-from .ordination import PCoAResult, _jacobi_eigh, _validate_distances, bray_curtis_pcoa
+from .ordination import PCoAResult, _jacobi_eigh, _validate_distances, community_pcoa
 
 
 class EnvironmentVectorNotComputableError(ValueError):
@@ -232,6 +232,7 @@ class EnvironmentVectorComparison:
     p_adjust_method: str
     adjustment_family_size: int
     alpha: float
+    ordination: str = "bray_curtis_pcoa"
 
     @property
     def status(self) -> str:
@@ -241,7 +242,7 @@ class EnvironmentVectorComparison:
         values = [value for _, value in self.environment_values]
         row: dict[str, object] = {
             "environment_field": self.environment_field,
-            "ordination": "bray_curtis_pcoa",
+            "ordination": self.ordination,
             "axes": ";".join(self.axis_labels),
             "axis_count": len(self.axis_labels),
             "axis_rank": "",
@@ -743,6 +744,7 @@ def bray_curtis_pcoa_envfit(
     *,
     environment_fields: Sequence[str],
     pcoa: PCoAResult | None = None,
+    metric: str = "bray_curtis",
     dimensions: int = 2,
     permutations: int = 999,
     seed: int | None = 0,
@@ -750,12 +752,14 @@ def bray_curtis_pcoa_envfit(
     permutation_block: str | None = None,
     alpha: float = 0.05,
 ) -> tuple[EnvironmentVectorComparison, ...]:
-    """Fit environmental vectors to Bray-Curtis PCoA scores with Holm correction."""
+    """Fit environmental vectors to community PCoA scores with Holm correction."""
 
     if permutations < 99:
         raise ValueError("envfit permutations must be at least 99")
     if not 0 < alpha <= 1:
         raise ValueError("envfit alpha must be greater than 0 and at most 1")
+    normalized_metric = normalize_dissimilarity_metric(metric)
+    ordination_name = f"{normalized_metric}_pcoa"
     fields = [str(field).strip() for field in environment_fields]
     if not fields or any(not field for field in fields) or len(set(fields)) != len(fields):
         raise ValueError("envfit environment fields must be non-empty and unique")
@@ -772,7 +776,9 @@ def bray_curtis_pcoa_envfit(
     ordination = (
         pcoa
         if pcoa is not None
-        else bray_curtis_pcoa(communities, dimensions=dimensions)
+        else community_pcoa(
+            communities, metric=normalized_metric, dimensions=dimensions
+        )
     )
     axis_count = len(ordination.coordinates[0]) if ordination.coordinates else 0
     if axis_count < 1:
@@ -847,6 +853,7 @@ def bray_curtis_pcoa_envfit(
                     p_adjust_method="holm",
                     adjustment_family_size=0,
                     alpha=alpha,
+                    ordination=ordination_name,
                 )
             )
             continue
@@ -858,7 +865,7 @@ def bray_curtis_pcoa_envfit(
                 environment_field=field,
                 sites=included_sites,
                 axis_labels=axis_labels,
-                ordination="bray_curtis_pcoa",
+                ordination=ordination_name,
                 permutations=permutations,
                 seed=seed,
                 blocks=blocks,
@@ -879,6 +886,7 @@ def bray_curtis_pcoa_envfit(
                     p_adjust_method="holm",
                     adjustment_family_size=0,
                     alpha=alpha,
+                    ordination=ordination_name,
                 )
             )
         else:
@@ -895,6 +903,7 @@ def bray_curtis_pcoa_envfit(
                     p_adjust_method="holm",
                     adjustment_family_size=0,
                     alpha=alpha,
+                    ordination=ordination_name,
                 )
             )
 
@@ -1033,6 +1042,7 @@ def bray_curtis_environment_mantel(
     site_metadata: Mapping[str, Mapping[str, str]],
     *,
     environment_field: str,
+    metric: str = "bray_curtis",
     method: str = "pearson",
     alternative: str = "two_sided",
     permutations: int = 999,
@@ -1040,10 +1050,11 @@ def bray_curtis_environment_mantel(
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
 ) -> MantelResult:
-    """Test Bray-Curtis association with one numeric metadata gradient."""
+    """Test community-dissimilarity association with one numeric metadata gradient."""
 
     if not environment_field:
         raise ValueError("environment_field must be non-empty")
+    normalized_metric = normalize_dissimilarity_metric(metric)
     included: list[str] = []
     values: dict[str, float] = {}
     excluded: list[tuple[str, str]] = []
@@ -1106,9 +1117,11 @@ def bray_curtis_environment_mantel(
         for second in range(first + 1, len(included)):
             first_site = included[first]
             second_site = included[second]
-            community_distance = compare_communities(
-                communities[first_site], communities[second_site]
-            ).bray_curtis_dissimilarity
+            community_distance = community_dissimilarity(
+                communities[first_site],
+                communities[second_site],
+                metric=normalized_metric,
+            )
             environment_distance = abs(values[first_site] - values[second_site])
             community_distances[first][second] = community_distances[second][first] = (
                 community_distance
@@ -1121,7 +1134,7 @@ def bray_curtis_environment_mantel(
         community_distances,
         environment_distances,
         sites=included,
-        matrix_a_name="bray_curtis",
+        matrix_a_name=normalized_metric,
         matrix_b_name=f"absolute_difference:{environment_field}",
         method=method,
         alternative=alternative,

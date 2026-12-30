@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import copysign, isfinite, sqrt
 from typing import Mapping, Sequence
 
-from .beta import compare_communities
+from .beta import community_dissimilarity, normalize_dissimilarity_metric
 
 
 @dataclass(frozen=True)
@@ -297,13 +297,15 @@ def principal_coordinates(
     )
 
 
-def bray_curtis_pcoa(
+def community_pcoa(
     communities: Mapping[str, Mapping[str, float]],
     *,
+    metric: str = "bray_curtis",
     dimensions: int = 2,
 ) -> PCoAResult:
-    """Run PCoA on Bray-Curtis dissimilarities among non-empty sites."""
+    """Run PCoA on pairwise dissimilarities among non-empty sites."""
 
+    normalized_metric = normalize_dissimilarity_metric(metric)
     usable = {
         site: community
         for site, community in communities.items()
@@ -315,13 +317,28 @@ def bray_curtis_pcoa(
     distances = [[0.0 for _ in labels] for _ in labels]
     for first in range(len(labels) - 1):
         for second in range(first + 1, len(labels)):
-            value = compare_communities(
+            value = community_dissimilarity(
                 usable[labels[first]],
                 usable[labels[second]],
-            ).bray_curtis_dissimilarity
+                metric=normalized_metric,
+            )
             distances[first][second] = distances[second][first] = value
     return principal_coordinates(
         distances,
         labels=labels,
+        dimensions=dimensions,
+    )
+
+
+def bray_curtis_pcoa(
+    communities: Mapping[str, Mapping[str, float]],
+    *,
+    dimensions: int = 2,
+) -> PCoAResult:
+    """Run PCoA on Bray-Curtis dissimilarities among non-empty sites."""
+
+    return community_pcoa(
+        communities,
+        metric="bray_curtis",
         dimensions=dimensions,
     )

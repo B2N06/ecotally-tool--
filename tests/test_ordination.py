@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from ecotally.ordination import bray_curtis_pcoa, principal_coordinates
+from ecotally.ordination import bray_curtis_pcoa, community_pcoa, principal_coordinates
 
 
 class PrincipalCoordinatesTests(unittest.TestCase):
@@ -99,6 +99,26 @@ class PrincipalCoordinatesTests(unittest.TestCase):
                 [[0, 1], [1, 0]],
                 labels=[],
             )
+
+    def test_community_pcoa_supports_jaccard_and_sorensen(self):
+        communities = {
+            "a": {"sp1": 100, "sp2": 1},
+            "b": {"sp1": 1, "sp2": 100},
+            "c": {"sp2": 5, "sp3": 5},
+        }
+        # a and b share exact presence/absence so Jaccard & Sorensen distance(a, b) == 0.
+        jaccard = community_pcoa(communities, metric="jaccard", dimensions=2)
+        sorensen = community_pcoa(communities, metric="sorensen", dimensions=2)
+        bray = community_pcoa(communities, metric="bray_curtis", dimensions=2)
+        self.assertAlmostEqual(
+            math.dist(jaccard.coordinates[0], jaccard.coordinates[1]), 0.0, places=12
+        )
+        self.assertAlmostEqual(
+            math.dist(sorensen.coordinates[0], sorensen.coordinates[1]), 0.0, places=12
+        )
+        self.assertGreater(math.dist(bray.coordinates[0], bray.coordinates[1]), 0.5)
+        with self.assertRaisesRegex(ValueError, "bray_curtis, jaccard, or sorensen"):
+            community_pcoa(communities, metric="euclidean")
         with self.assertRaisesRegex(ValueError, "cannot exceed 2"):
             principal_coordinates(
                 [[0, 1], [1, 0]],

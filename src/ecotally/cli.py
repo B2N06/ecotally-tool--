@@ -12,7 +12,11 @@ from pathlib import Path
 
 from . import __version__
 from .association import bray_curtis_environment_mantel, bray_curtis_pcoa_envfit
-from .beta import compare_communities
+from .beta import (
+    compare_communities,
+    dissimilarity_label,
+    normalize_dissimilarity_metric,
+)
 from .contribution import beta_contributions, lcbd_significance
 from .diversity import calculate_diversity, hill_number
 from .estimation import estimate_richness, expected_richness, rarefaction_curve
@@ -26,7 +30,7 @@ from .inference import (
     permutation_group_difference,
 )
 from .io import read_communities_csv, read_site_metadata_csv, read_traits_csv
-from .ordination import bray_curtis_pcoa
+from .ordination import community_pcoa
 from .ordination_svg import render_ordination_svg
 from .quality import audit_communities
 from .summary import rank_abundance, summarize_dataset, summarize_species
@@ -73,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--metric",
         choices=("jaccard", "sorensen", "bray_curtis"),
         default="bray_curtis",
-        help="dissimilarity metric for matrix output",
+        help="dissimilarity metric for matrix, PCoA, PERMANOVA, PERMDISP, Mantel, and envfit",
     )
     parser.add_argument(
         "--traits",
@@ -262,6 +266,7 @@ def analyze(
     path: Path,
     *,
     layout: str = "auto",
+    metric: str = "bray_curtis",
     bootstrap: int = 0,
     rarefaction: int = 0,
     traits_path: Path | None = None,
@@ -289,6 +294,7 @@ def analyze(
     mantel_permutations: int = 999,
     mantel_seed: int | None = 0,
 ) -> dict[str, list[dict[str, object]]]:
+    normalized_metric = normalize_dissimilarity_metric(metric)
     communities = read_communities_csv(path, layout=layout)
     site_metadata = (
         read_site_metadata_csv(site_metadata_path) if site_metadata_path else {}
@@ -409,7 +415,9 @@ def analyze(
     ordination_diagnostics: list[dict[str, object]] = []
     pcoa_result = None
     if pcoa_axes:
-        pcoa_result = bray_curtis_pcoa(communities, dimensions=pcoa_axes)
+        pcoa_result = community_pcoa(
+            communities, metric=normalized_metric, dimensions=pcoa_axes
+        )
         ordination = pcoa_result.coordinate_rows()
         for row in ordination:
             site = str(row["site"])
@@ -423,7 +431,7 @@ def analyze(
                 row["group_by"] = group_by
                 row["group"] = site_metadata.get(site, {}).get(group_by, "")
         ordination_axes = pcoa_result.axis_rows()
-        ordination_diagnostics = [pcoa_result.diagnostic_row(metric="bray_curtis")]
+        ordination_diagnostics = [pcoa_result.diagnostic_row(metric=normalized_metric)]
     dataset = summarize_dataset(communities).to_dict()
     non_empty_communities = [
         community
@@ -458,7 +466,8 @@ def analyze(
         "group_permutations": group_permutations,
         "group_metric": group_metric,
         "pcoa_axes": pcoa_axes,
-        "pcoa_metric": "bray_curtis" if pcoa_axes else "",
+        "pcoa_metric": normalized_metric if pcoa_axes else "",
+        "multivariate_metric": normalized_metric,
         "permanova_permutations": permanova_permutations,
         "permanova_seed": permanova_seed,
         "permdisp_permutations": effective_permdisp_permutations,
@@ -580,6 +589,7 @@ def analyze(
             group_by=group_by,
             permutations=permanova_permutations,
             seed=permanova_seed,
+            metric=normalized_metric,
             permutation_blocks_by_site=blocks_by_site,
             permutation_block=permutation_block,
         )
@@ -598,13 +608,14 @@ def analyze(
                 permutations=effective_permdisp_permutations,
                 seed=permanova_seed,
                 center=normalized_permdisp_center,
+                metric=normalized_metric,
                 permutation_blocks_by_site=blocks_by_site,
                 permutation_block=permutation_block,
             )
         except PermdispNotComputableError as exc:
             row: dict[str, object] = {
                 "group_by": group_by,
-                "metric": "bray_curtis",
+                "metric": normalized_metric,
                 "center": normalized_permdisp_center,
                 "coordinate_space": "positive_pcoa_axes",
                 "status": "not_computable",
@@ -632,6 +643,7 @@ def analyze(
             group_by=group_by,
             permutations=permanova_permutations,
             seed=permanova_seed,
+            metric=normalized_metric,
             permutation_blocks_by_site=blocks_by_site,
             permutation_block=permutation_block,
         )
@@ -653,6 +665,7 @@ def analyze(
             permutations=effective_permdisp_permutations,
             seed=permanova_seed,
             center=normalized_permdisp_center,
+            metric=normalized_metric,
             permutation_blocks_by_site=blocks_by_site,
             permutation_block=permutation_block,
         )
@@ -683,6 +696,7 @@ def analyze(
             site_metadata,
             environment_fields=requested_envfit_fields,
             pcoa=pcoa_result,
+            metric=normalized_metric,
             dimensions=pcoa_axes,
             permutations=envfit_permutations,
             seed=envfit_seed,
@@ -707,6 +721,7 @@ def analyze(
             communities,
             site_metadata,
             environment_field=field,
+            metric=normalized_metric,
             method=mantel_method,
             alternative=mantel_alternative,
             permutations=mantel_permutations,
@@ -891,6 +906,15 @@ def _markdown_table(rows: list[dict[str, object]]) -> str:
 def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
     """Render a self-contained, human-readable analysis report."""
 
+    raw_metric = str(
+        (report.get("metadata") or [{}])[0].get("multivariate_metric")
+        or (report.get("metadata") or [{}])[0].get("pcoa_metric")
+        or "bray_curtis"
+    )
+    try:
+        metric_label = dissimilarity_label(raw_metric)
+    except ValueError:
+        metric_label = raw_metric
     permdisp_center = (report.get("permdisp") or [{}])[0].get("center", "centroid")
     pairwise_permdisp_center = (report.get("pairwise_permdisp") or [{}])[0].get(
         "center", permdisp_center
@@ -913,7 +937,7 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("rank_abundance", []))
         + "\n## Pairwise beta diversity\n\n"
         + _markdown_table(report["pairwise"])
-        + "\n## Bray-Curtis principal coordinates\n\n"
+        + f"\n## {metric_label} principal coordinates\n\n"
         + _markdown_table(report.get("ordination", []))
         + "\n## PCoA eigenvalues and explained proportions\n\n"
         + _markdown_table(report.get("ordination_axes", []))
@@ -988,6 +1012,15 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     """Render manuscript-ready methods text with parameters and caveats."""
 
     metadata = (report.get("metadata") or [{}])[0]
+    raw_metric = str(
+        metadata.get("multivariate_metric")
+        or metadata.get("pcoa_metric")
+        or "bray_curtis"
+    )
+    try:
+        metric_label = dissimilarity_label(raw_metric)
+    except ValueError:
+        metric_label = raw_metric
     pcoa_axes = int(metadata.get("pcoa_axes", 0) or 0)
     permanova = (report.get("permanova") or [{}])[0]
     permdisp = (report.get("permdisp") or [{}])[0]
@@ -1022,7 +1055,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     if pcoa_axes:
         lines.append(
             "Compositional differences among sites were summarized by principal "
-            "coordinates analysis (PCoA) of Bray–Curtis dissimilarities. "
+            f"coordinates analysis (PCoA) of {metric_label} dissimilarities. "
             f"The exported score table contains the first {pcoa_axes} requested "
             "axis/axes; axis proportions use the sum of positive eigenvalues."
         )
@@ -1031,7 +1064,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             "Differences in community composition among "
             f"{permanova['group_count']} levels of "
             f"`{permanova['group_by']}` were tested with one-way PERMANOVA on "
-            "Bray–Curtis dissimilarities "
+            f"{metric_label} dissimilarities "
             f"(pseudo-F = {float(permanova['pseudo_f']):.4g}, "
             f"R² = {float(permanova['r_squared']):.4g}, "
             f"p = {float(permanova['p_value']):.4g}; "
@@ -1082,7 +1115,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
         )
         lines.append(
             "Homogeneity of multivariate dispersion was assessed with "
-            f"{permdisp_center_label} PERMDISP in the positive-eigenvalue Bray–Curtis "
+            f"{permdisp_center_label} PERMDISP in the positive-eigenvalue {metric_label} "
             "PCoA coordinate space "
             f"(F = {float(permdisp['f_value']):.4g}, "
             f"p = {float(permdisp['p_value']):.4g}; "
@@ -1119,7 +1152,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
         )
         lines.append(
             f"Pairwise {pairwise_center_label} PERMDISP diagnostics were calculated in the "
-            "positive-eigenvalue Bray–Curtis PCoA space. The Holm family "
+            f"positive-eigenvalue {metric_label} PCoA space. The Holm family "
             f"contained {dispersion_family_size} requested hypotheses; "
             f"{len(computable_dispersion)} were computable and unavailable "
             "pairs were conservatively non-rejected. Group distance summaries, "
@@ -1158,7 +1191,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "permuted without block restrictions."
             )
         lines.append(
-            "The association between Bray–Curtis community dissimilarity and "
+            f"The association between {metric_label} community dissimilarity and "
             "absolute pairwise differences in "
             f"`{mantel['environment_field']}` was assessed with a "
             f"{mantel['method']} Mantel test using the "
@@ -1182,7 +1215,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
         )
         lines.append(
             "Continuous environmental gradients were fitted as linear vectors "
-            "onto the Bray–Curtis PCoA site scores (`envfit`), scaling vector "
+            f"onto the {metric_label} PCoA site scores (`envfit`), scaling vector "
             "lengths by sqrt(R²) and assessing significance via site "
             f"permutations across a Holm-adjusted family of {vector_family_size} "
             f"requested field(s) ({len(computable_vectors)} computable; alpha = 0.05). "
@@ -1362,6 +1395,7 @@ def main(argv: list[str] | None = None) -> int:
         report = analyze(
             args.input,
             layout=args.layout,
+            metric=args.metric,
             bootstrap=args.bootstrap,
             rarefaction=args.rarefaction,
             traits_path=args.traits,

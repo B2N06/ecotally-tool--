@@ -937,6 +937,84 @@ class IoAndCliTests(unittest.TestCase):
         methods = render_methods(payload)
         self.assertIn("spatial-median PERMDISP", methods)
 
+    def test_cli_metric_jaccard_propagates_across_multivariate_outputs(self):
+        observations = self.write_csv(
+            [
+                {"site": "a1", "species": "s1", "abundance": 5},
+                {"site": "a1", "species": "s2", "abundance": 3},
+                {"site": "a2", "species": "s1", "abundance": 4},
+                {"site": "a2", "species": "s3", "abundance": 2},
+                {"site": "a3", "species": "s1", "abundance": 6},
+                {"site": "a3", "species": "s2", "abundance": 1},
+                {"site": "a3", "species": "s4", "abundance": 1},
+                {"site": "b1", "species": "s5", "abundance": 5},
+                {"site": "b1", "species": "s6", "abundance": 2},
+                {"site": "b2", "species": "s5", "abundance": 4},
+                {"site": "b2", "species": "s7", "abundance": 3},
+                {"site": "b3", "species": "s5", "abundance": 7},
+                {"site": "b3", "species": "s6", "abundance": 1},
+                {"site": "b3", "species": "s8", "abundance": 2},
+            ]
+        )
+        metadata = self.write_csv(
+            [
+                {"site": "a1", "habitat": "A", "transect": "T1", "elevation_m": "100"},
+                {"site": "a2", "habitat": "A", "transect": "T2", "elevation_m": "110"},
+                {"site": "a3", "habitat": "A", "transect": "T3", "elevation_m": "120"},
+                {"site": "b1", "habitat": "B", "transect": "T1", "elevation_m": "200"},
+                {"site": "b2", "habitat": "B", "transect": "T2", "elevation_m": "215"},
+                {"site": "b3", "habitat": "B", "transect": "T3", "elevation_m": "230"},
+            ],
+            headers=("site", "habitat", "transect", "elevation_m"),
+        )
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        bundle_dir = Path(directory.name) / "jaccard-bundle"
+        code = main(
+            [
+                str(observations),
+                "--site-metadata",
+                str(metadata),
+                "--group-by",
+                "habitat",
+                "--metric",
+                "jaccard",
+                "--pcoa-axes",
+                "2",
+                "--permanova-permutations",
+                "99",
+                "--pairwise-permanova",
+                "--pairwise-permdisp",
+                "--permutation-block",
+                "transect",
+                "--envfit-field",
+                "elevation_m",
+                "--envfit-permutations",
+                "99",
+                "--mantel-field",
+                "elevation_m",
+                "--mantel-permutations",
+                "99",
+                "--format",
+                "bundle",
+                "-o",
+                str(bundle_dir),
+            ]
+        )
+        self.assertEqual(code, 0)
+        report = json.loads((bundle_dir / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["metadata"][0]["multivariate_metric"], "jaccard")
+        self.assertEqual(report["metadata"][0]["pcoa_metric"], "jaccard")
+        self.assertEqual(report["ordination_diagnostics"][0]["metric"], "jaccard")
+        self.assertEqual(report["permanova"][0]["metric"], "jaccard")
+        self.assertEqual(report["permdisp"][0]["metric"], "jaccard")
+        self.assertEqual(report["mantel"][0]["matrix_a"], "jaccard")
+        self.assertEqual(report["envfit"][0]["ordination"], "jaccard_pcoa")
+        svg = (bundle_dir / "ordination.svg").read_text(encoding="utf-8")
+        self.assertIn("Jaccard principal coordinates", svg)
+        methods = (bundle_dir / "methods.md").read_text(encoding="utf-8")
+        self.assertIn("Jaccard dissimilarities", methods)
+
 
 if __name__ == "__main__":
     unittest.main()

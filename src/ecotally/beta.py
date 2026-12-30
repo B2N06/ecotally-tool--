@@ -6,6 +6,44 @@ from dataclasses import asdict, dataclass
 from math import isfinite
 from typing import Mapping
 
+SUPPORTED_DISSIMILARITY_METRICS = ("bray_curtis", "jaccard", "sorensen")
+
+_METRIC_LABELS = {
+    "bray_curtis": "Bray–Curtis",
+    "jaccard": "Jaccard",
+    "sorensen": "Sørensen",
+}
+
+
+def normalize_dissimilarity_metric(metric: str) -> str:
+    """Validate and normalize a supported community dissimilarity metric."""
+
+    normalized = metric.lower().strip().replace("-", "_")
+    if normalized not in SUPPORTED_DISSIMILARITY_METRICS:
+        raise ValueError(
+            "dissimilarity metric must be bray_curtis, jaccard, or sorensen"
+        )
+    return normalized
+
+
+def dissimilarity_label(metric: str) -> str:
+    """Return a publication-friendly display label for a supported metric."""
+
+    return _METRIC_LABELS[normalize_dissimilarity_metric(metric)]
+
+
+def community_dissimilarity(
+    first: Mapping[str, float],
+    second: Mapping[str, float],
+    *,
+    metric: str = "bray_curtis",
+) -> float:
+    """Calculate one named dissimilarity value between two communities."""
+
+    normalized = normalize_dissimilarity_metric(metric)
+    result = compare_communities(first, second)
+    return float(getattr(result, f"{normalized}_dissimilarity"))
+
 
 @dataclass(frozen=True)
 class PairwiseResult:

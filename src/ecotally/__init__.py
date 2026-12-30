@@ -13,7 +13,11 @@ from .association import (
     fit_environment_vector,
     mantel_test,
 )
-from .beta import PairwiseResult, compare_communities
+from .beta import (
+    PairwiseResult,
+    community_dissimilarity,
+    compare_communities,
+)
 from .contribution import beta_contributions, lcbd_significance
 from .diversity import DiversityResult, calculate_diversity, hill_number
 from .estimation import RichnessEstimate, estimate_richness, rarefaction_curve
@@ -37,7 +41,12 @@ from .inference import (
     pairwise_bray_curtis_permdisp,
     permutation_group_difference,
 )
-from .ordination import PCoAResult, bray_curtis_pcoa, principal_coordinates
+from .ordination import (
+    PCoAResult,
+    bray_curtis_pcoa,
+    community_pcoa,
+    principal_coordinates,
+)
 from .quality import QualityIssue, audit_communities
 from .summary import (
     DatasetSummary,
@@ -53,6 +62,7 @@ __all__ = [
     "calculate_diversity",
     "hill_number",
     "compare_communities",
+    "community_dissimilarity",
     "RichnessEstimate",
     "estimate_richness",
     "rarefaction_curve",
@@ -92,5 +102,6 @@ __all__ = [
     "one_way_permanova",
     "PCoAResult",
     "principal_coordinates",
+    "community_pcoa",
     "bray_curtis_pcoa",
 ]

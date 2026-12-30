@@ -10,7 +10,7 @@ from math import factorial, isfinite, sqrt
 from statistics import median
 from typing import Callable, Iterator, Mapping, Sequence
 
-from .beta import compare_communities
+from .beta import community_dissimilarity, normalize_dissimilarity_metric
 from .ordination import _distance_eigensystem
 
 
@@ -200,6 +200,7 @@ class PairwisePermanovaComparison:
     p_adjust_method: str
     adjustment_family_size: int
     alpha: float
+    metric: str = "bray_curtis"
 
     @property
     def status(self) -> str:
@@ -208,7 +209,7 @@ class PairwisePermanovaComparison:
     def to_dict(self) -> dict[str, object]:
         row: dict[str, object] = {
             "group_by": self.group_by,
-            "metric": "bray_curtis",
+            "metric": self.metric,
             "group_a": self.group_a,
             "group_b": self.group_b,
             "comparison": f"{self.group_a} vs {self.group_b}",
@@ -407,6 +408,7 @@ class PairwisePermdispComparison:
     adjustment_family_size: int
     alpha: float
     center: str = "centroid"
+    metric: str = "bray_curtis"
 
     @property
     def status(self) -> str:
@@ -419,7 +421,7 @@ class PairwisePermdispComparison:
     def to_dict(self) -> dict[str, object]:
         row: dict[str, object] = {
             "group_by": self.group_by,
-            "metric": "bray_curtis",
+            "metric": self.metric,
             "center": self.center,
             "coordinate_space": "positive_pcoa_axes",
             "group_a": self.group_a,
@@ -1099,11 +1101,13 @@ def bray_curtis_permdisp(
     permutations: int = 999,
     seed: int | None = 0,
     center: str = "centroid",
+    metric: str = "bray_curtis",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
 ) -> PermdispResult:
-    """Run centroid or spatial-median PERMDISP on Bray-Curtis dissimilarities."""
+    """Run centroid or spatial-median PERMDISP on community dissimilarities."""
 
+    normalized_metric = normalize_dissimilarity_metric(metric)
     included = [
         site
         for site in sorted(communities)
@@ -1120,17 +1124,18 @@ def bray_curtis_permdisp(
     distances = [[0.0 for _ in included] for _ in included]
     for first in range(len(included) - 1):
         for second in range(first + 1, len(included)):
-            value = compare_communities(
+            value = community_dissimilarity(
                 communities[included[first]],
                 communities[included[second]],
-            ).bray_curtis_dissimilarity
+                metric=normalized_metric,
+            )
             distances[first][second] = distances[second][first] = value
     return one_way_permdisp(
         distances,
         labels,
         group_by=group_by,
         sites=included,
-        metric="bray_curtis",
+        metric=normalized_metric,
         permutations=permutations,
         seed=seed,
         center=center,
@@ -1148,6 +1153,7 @@ def pairwise_bray_curtis_permdisp(
     permutations: int = 999,
     seed: int | None = 0,
     center: str = "centroid",
+    metric: str = "bray_curtis",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
     alpha: float = 0.05,
@@ -1159,6 +1165,7 @@ def pairwise_bray_curtis_permdisp(
     normalized_center = center.lower().strip()
     if normalized_center not in {"centroid", "median"}:
         raise ValueError("pairwise PERMDISP center must be 'centroid' or 'median'")
+    normalized_metric = normalize_dissimilarity_metric(metric)
     if not group_by:
         raise ValueError("pairwise PERMDISP group_by must be non-empty")
     if not 0 < alpha <= 1:
@@ -1206,6 +1213,7 @@ def pairwise_bray_curtis_permdisp(
                 permutations=permutations,
                 seed=seed,
                 center=normalized_center,
+                metric=normalized_metric,
                 permutation_blocks_by_site=permutation_blocks_by_site,
                 permutation_block=permutation_block,
             )
@@ -1235,6 +1243,7 @@ def pairwise_bray_curtis_permdisp(
                 adjustment_family_size=0,
                 alpha=alpha,
                 center=normalized_center,
+                metric=normalized_metric,
             )
         )
 
@@ -1261,13 +1270,15 @@ def one_way_permanova(
     group_by: str,
     permutations: int = 999,
     seed: int | None = 0,
+    metric: str = "bray_curtis",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
 ) -> PermanovaResult:
-    """Test one categorical factor against Bray-Curtis dissimilarities."""
+    """Test one categorical factor against community dissimilarities."""
 
     if permutations < 99:
         raise ValueError("PERMANOVA permutations must be at least 99")
+    normalized_metric = normalize_dissimilarity_metric(metric)
     included = [
         site
         for site in sorted(communities)
@@ -1297,10 +1308,11 @@ def one_way_permanova(
     distances = [[0.0 for _ in included] for _ in included]
     for first in range(len(included) - 1):
         for second in range(first + 1, len(included)):
-            value = compare_communities(
+            value = community_dissimilarity(
                 communities[included[first]],
                 communities[included[second]],
-            ).bray_curtis_dissimilarity
+                metric=normalized_metric,
+            )
             distances[first][second] = distances[second][first] = value
 
     squared_distances = [[value * value for value in row] for row in distances]
@@ -1336,7 +1348,7 @@ def one_way_permanova(
 
     return PermanovaResult(
         group_by=group_by,
-        metric="bray_curtis",
+        metric=normalized_metric,
         site_count=len(included),
         group_count=len(counts),
         degrees_of_freedom_between=len(counts) - 1,
@@ -1364,6 +1376,7 @@ def pairwise_bray_curtis_permanova(
     group_by: str,
     permutations: int = 999,
     seed: int | None = 0,
+    metric: str = "bray_curtis",
     permutation_blocks_by_site: Mapping[str, str] | None = None,
     permutation_block: str | None = None,
     alpha: float = 0.05,
@@ -1372,6 +1385,7 @@ def pairwise_bray_curtis_permanova(
 
     if permutations < 99:
         raise ValueError("pairwise PERMANOVA permutations must be at least 99")
+    normalized_metric = normalize_dissimilarity_metric(metric)
     if not group_by:
         raise ValueError("pairwise PERMANOVA group_by must be non-empty")
     if not 0 < alpha <= 1:
@@ -1420,6 +1434,7 @@ def pairwise_bray_curtis_permanova(
                 group_by=group_by,
                 permutations=permutations,
                 seed=seed,
+                metric=normalized_metric,
                 permutation_blocks_by_site=permutation_blocks_by_site,
                 permutation_block=permutation_block,
             )
@@ -1441,6 +1456,7 @@ def pairwise_bray_curtis_permanova(
                 p_adjust_method="holm",
                 adjustment_family_size=0,
                 alpha=alpha,
+                metric=normalized_metric,
             )
         )
 
