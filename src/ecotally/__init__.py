@@ -41,6 +41,7 @@ from .functional import (
     calculate_functional_diversity,
     standardize_traits,
 )
+from .indicator import IndicatorSpeciesEntry, indicator_species_analysis
 from .inference import (
     PairwisePermanovaComparison,
     PairwisePermdispComparison,
@@ -48,6 +49,7 @@ from .inference import (
     PermdispNotComputableError,
     PermdispResult,
     PermutationDesign,
+    bh_adjust,
     bray_curtis_permdisp,
     holm_adjust,
     one_way_permanova,
@@ -117,7 +119,10 @@ __all__ = [
     "bray_curtis_permdisp",
     "PairwisePermanovaComparison",
     "PairwisePermdispComparison",
+    "bh_adjust",
     "holm_adjust",
+    "IndicatorSpeciesEntry",
+    "indicator_species_analysis",
     "pairwise_bray_curtis_permanova",
     "pairwise_bray_curtis_permdisp",
     "PermanovaResult",

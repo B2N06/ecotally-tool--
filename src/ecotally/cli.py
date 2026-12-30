@@ -28,6 +28,7 @@ from .dbrda_svg import render_dbrda_svg
 from .diversity import calculate_diversity, hill_number
 from .estimation import estimate_richness, expected_richness, rarefaction_curve
 from .functional import calculate_functional_diversity, standardize_traits
+from .indicator import indicator_species_analysis
 from .inference import (
     PermdispNotComputableError,
     bray_curtis_permdisp,
@@ -273,6 +274,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="random seed for Monte Carlo db-RDA permutations",
     )
     parser.add_argument(
+        "--indval-permutations",
+        type=int,
+        default=0,
+        metavar="N",
+        help=(
+            "run Dufrêne-Legendre indicator species analysis (IndVal) for "
+            "--group-by groups using N permutations (BH-FDR & Holm adjusted)"
+        ),
+    )
+    parser.add_argument(
+        "--indval-seed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="random seed for Monte Carlo IndVal permutations",
+    )
+    parser.add_argument(
         "--mantel-field",
         action="append",
         default=[],
@@ -353,6 +371,8 @@ def analyze(
     dbrda_fields: list[str] | None = None,
     dbrda_permutations: int = 999,
     dbrda_seed: int | None = 0,
+    indval_permutations: int = 0,
+    indval_seed: int | None = 0,
     mantel_fields: list[str] | None = None,
     mantel_method: str = "pearson",
     mantel_alternative: str = "two_sided",
@@ -416,17 +436,22 @@ def analyze(
         raise ValueError("--dbrda-field requires --site-metadata")
     if requested_dbrda_fields and dbrda_permutations < 99:
         raise ValueError("--dbrda-permutations must be at least 99")
+    if indval_permutations and not group_by:
+        raise ValueError("--indval-permutations requires --group-by")
+    if indval_permutations and indval_permutations < 99:
+        raise ValueError("--indval-permutations must be at least 99")
     if permutation_block and not site_metadata_path:
         raise ValueError("--permutation-block requires --site-metadata")
     if permutation_block and not (
         permanova_permutations
         or permdisp_permutations
+        or indval_permutations
         or requested_mantel_fields
         or requested_envfit_fields
         or requested_dbrda_fields
     ):
         raise ValueError(
-            "--permutation-block requires PERMANOVA, PERMDISP, Mantel, envfit, or db-RDA analysis"
+            "--permutation-block requires PERMANOVA, PERMDISP, IndVal, Mantel, envfit, or db-RDA analysis"
         )
     normalized_permdisp_center = permdisp_center.lower().strip()
     if normalized_permdisp_center not in {"centroid", "median"}:
@@ -608,6 +633,8 @@ def analyze(
         "dbrda_fields": ",".join(requested_dbrda_fields),
         "dbrda_permutations": (dbrda_permutations if requested_dbrda_fields else 0),
         "dbrda_seed": dbrda_seed if requested_dbrda_fields else "",
+        "indval_permutations": indval_permutations,
+        "indval_seed": indval_seed if indval_permutations else "",
         "mantel_fields": ",".join(requested_mantel_fields),
         "mantel_method": mantel_method if requested_mantel_fields else "",
         "mantel_alternative": (
@@ -866,6 +893,18 @@ def analyze(
         dbrda_biplot = constrained.biplot_rows()
         dbrda_terms = constrained.term_rows()
         dbrda_blocks = constrained.permutation_block_rows()
+    indicator_species: list[dict[str, object]] = []
+    if indval_permutations and group_by:
+        indval_entries = indicator_species_analysis(
+            communities,
+            groups_by_site,
+            group_by=group_by,
+            permutations=indval_permutations,
+            seed=indval_seed,
+            permutation_blocks_by_site=blocks_by_site,
+            permutation_block=permutation_block,
+        )
+        indicator_species = [entry.to_dict() for entry in indval_entries]
     mantel: list[dict[str, object]] = []
     mantel_sites: list[dict[str, object]] = []
     mantel_distances: list[dict[str, object]] = []
@@ -940,6 +979,7 @@ def analyze(
         "dbrda_biplot": dbrda_biplot,
         "dbrda_terms": dbrda_terms,
         "dbrda_blocks": dbrda_blocks,
+        "indicator_species": indicator_species,
     }
 
 
@@ -1193,6 +1233,8 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("dbrda_biplot", []))
         + "\n## db-RDA permutation blocks\n\n"
         + _markdown_table(report.get("dbrda_blocks", []))
+        + "\n## Indicator species analysis (IndVal)\n\n"
+        + _markdown_table(report.get("indicator_species", []))
         + "\n_Metrics are calculated by EcoTally. See the project documentation "
         "for formulas and data conventions._\n"
     )
@@ -1219,6 +1261,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     mantel_results = report.get("mantel") or []
     envfit_results = report.get("envfit") or []
     dbrda_results = report.get("dbrda") or []
+    indicator_results = report.get("indicator_species") or []
     permutation_result = permanova or permdisp
     if permutation_result.get("permutation_scheme") == "within_blocks":
         permutation_wording = (
@@ -1468,6 +1511,18 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
             "and biplot scores are exported in `dbrda_terms.csv`, `dbrda_biplot.csv`, "
             "and `dbrda.svg`."
         )
+    if indicator_results:
+        sig_bh = [r for r in indicator_results if bool(r.get("significant_bh"))]
+        lines.append(
+            "Indicator species analysis (IndVal; Dufrêne & Legendre 1997) "
+            f"evaluated {len(indicator_results)} species across groups of "
+            f"`{indicator_results[0]['group_by']}` using "
+            f"{indicator_results[0]['permutations_evaluated']} "
+            f"{indicator_results[0]['permutation_mode']} permutations "
+            f"(seed {indicator_results[0]['seed']}), with Benjamini–Hochberg "
+            f"FDR and Holm p-value adjustments ({len(sig_bh)} species met "
+            "BH-FDR ≤ 0.05; exported in `indicator_species.csv`)."
+        )
     lines.extend(
         (
             "",
@@ -1534,6 +1589,11 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 f"{metadata.get('dbrda_permutations', 0)}"
             ),
             f"- db-RDA seed: {metadata.get('dbrda_seed', '')}",
+            (
+                "- IndVal permutations requested and seed: "
+                f"{metadata.get('indval_permutations', 0)}, "
+                f"{metadata.get('indval_seed', '')}"
+            ),
             "",
             "## Reporting cautions",
             "",
@@ -1645,6 +1705,18 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "comparison of fractions. *Ecology*, 87(10), 2614–2625. "
                 "https://doi.org/10.1890/0012-9658(2006)87[2614:VPOSDM]2.0.CO;2"
             ),
+            (
+                "- Dufrêne, M. & Legendre, P. (1997). Species assemblages and "
+                "indicator species: the need for a flexible asymmetrical approach. "
+                "*Ecological Monographs*, 67(3), 345–366. "
+                "https://doi.org/10.1890/0012-9615(1997)067[0345:SAAIST]2.0.CO;2"
+            ),
+            (
+                "- Benjamini, Y. & Hochberg, Y. (1995). Controlling the false "
+                "discovery rate: a practical and powerful approach to multiple "
+                "testing. *Journal of the Royal Statistical Society B*, 57(1), "
+                "289–300."
+            ),
             "",
         )
     )
@@ -1685,6 +1757,8 @@ def main(argv: list[str] | None = None) -> int:
             dbrda_fields=args.dbrda_field,
             dbrda_permutations=args.dbrda_permutations,
             dbrda_seed=args.dbrda_seed,
+            indval_permutations=args.indval_permutations,
+            indval_seed=args.indval_seed,
             mantel_fields=args.mantel_field,
             mantel_method=args.mantel_method,
             mantel_alternative=args.mantel_alternative,

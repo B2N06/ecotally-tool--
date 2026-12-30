@@ -121,6 +121,29 @@ def permutation_group_difference(
         ) / len(permuted_first)
         if abs(difference) + 1e-12 >= abs(observed):
             exceedances += 1
+    # Percentile bootstrap 95% CI for mean(group_b) - mean(group_a) using an
+    # independent seeded RNG so permutation p-values remain unchanged.
+    ci_rng = random.Random(0 if seed is None else seed + 104729)
+    boot_diffs: list[float] = []
+    boot_replicates = max(200, min(permutations, 1999))
+    n_first = len(first_values)
+    n_second = len(second_values)
+    for _ in range(boot_replicates):
+        sample_a = ci_rng.choices(first_values, k=n_first)
+        sample_b = ci_rng.choices(second_values, k=n_second)
+        boot_diffs.append(sum(sample_b) / n_second - sum(sample_a) / n_first)
+    boot_diffs.sort()
+    lo_pos = 0.025 * (boot_replicates - 1)
+    hi_pos = 0.975 * (boot_replicates - 1)
+    lo_idx = int(lo_pos)
+    hi_idx = int(hi_pos)
+    ci_lower = boot_diffs[lo_idx] * (1.0 - (lo_pos - lo_idx)) + boot_diffs[
+        min(lo_idx + 1, boot_replicates - 1)
+    ] * (lo_pos - lo_idx)
+    ci_upper = boot_diffs[hi_idx] * (1.0 - (hi_pos - hi_idx)) + boot_diffs[
+        min(hi_idx + 1, boot_replicates - 1)
+    ] * (hi_pos - hi_idx)
+
     return {
         "metric": metric,
         "group_a": first,
@@ -128,6 +151,9 @@ def permutation_group_difference(
         "mean_a": first_mean,
         "mean_b": second_mean,
         "difference_b_minus_a": observed,
+        "ci_level": 0.95,
+        "ci_lower": ci_lower,
+        "ci_upper": ci_upper,
         "p_value": (exceedances + 1) / (permutations + 1),
         "permutations": permutations,
     }
@@ -312,6 +338,26 @@ def holm_adjust(p_values: Sequence[float]) -> list[float]:
         candidate = (len(values) - rank) * p_value
         running_maximum = max(running_maximum, candidate)
         adjusted[original_index] = min(1.0, running_maximum)
+    return adjusted
+
+
+def bh_adjust(p_values: Sequence[float]) -> list[float]:
+    """Adjust p-values with Benjamini-Hochberg false discovery rate control."""
+
+    values = [float(value) for value in p_values]
+    if any(not isfinite(value) or value < 0 or value > 1 for value in values):
+        raise ValueError("p-values must be finite and between zero and one")
+    count = len(values)
+    if count == 0:
+        return []
+    ordered = sorted(enumerate(values), key=lambda item: (item[1], item[0]))
+    adjusted = [0.0] * count
+    running_minimum = 1.0
+    for reverse_rank in range(count - 1, -1, -1):
+        original_index, p_value = ordered[reverse_rank]
+        candidate = (count / (reverse_rank + 1)) * p_value
+        running_minimum = min(running_minimum, candidate)
+        adjusted[original_index] = min(1.0, running_minimum)
     return adjusted
 
 

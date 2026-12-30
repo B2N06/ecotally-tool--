@@ -102,6 +102,23 @@ class MantelResult:
                 sum((value - float(mean_value)) ** 2 for value in values)
                 / (len(values) - 1)
             )
+        # Distance-decay OLS summary (community dissimilarity ~ environment distance)
+        decay_slope: float | str = ""
+        decay_intercept: float | str = ""
+        decay_r_squared: float | str = ""
+        if self.pair_distances:
+            xs = [pair[3] for pair in self.pair_distances]
+            ys = [pair[2] for pair in self.pair_distances]
+            mx = sum(xs) / len(xs)
+            my = sum(ys) / len(ys)
+            sxx = sum((x - mx) ** 2 for x in xs)
+            syy = sum((y - my) ** 2 for y in ys)
+            sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+            if sxx > 0.0:
+                slope = sxy / sxx
+                decay_slope = slope
+                decay_intercept = my - slope * mx
+                decay_r_squared = (sxy * sxy) / (sxx * syy) if syy > 0.0 else 0.0
         return {
             "matrix_a": self.matrix_a,
             "matrix_b": self.matrix_b,
@@ -112,6 +129,9 @@ class MantelResult:
             "site_count": self.site_count,
             "mantel_r": self.statistic,
             "p_value": self.p_value,
+            "decay_slope": decay_slope,
+            "decay_intercept": decay_intercept,
+            "decay_r_squared": decay_r_squared,
             "requested_permutations": self.requested_permutations,
             "permutations_evaluated": self.permutations_evaluated,
             "permutation_mode": self.permutation_mode,
