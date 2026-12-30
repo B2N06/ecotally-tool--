@@ -439,7 +439,7 @@ class DesktopLogicTests(unittest.TestCase):
             report = analyze(app.source_path, **options)
             app._analysis_complete(report)
             root.update_idletasks()
-            self.assertEqual(app.results_notebook.index("end"), 5)
+            self.assertEqual(app.results_notebook.index("end"), 6)
             export_bottom = (
                 app.export_bundle_button.winfo_rooty()
                 - root.winfo_rooty()

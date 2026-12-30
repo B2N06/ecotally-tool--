@@ -13,7 +13,10 @@ def _self_test() -> int:
         bray_curtis_pcoa_envfit,
     )
     from ecotally.cli import analyze
+    from ecotally.constrained import community_dbrda
+    from ecotally.coverage import standardize_by_coverage
     from ecotally.desktop import analysis_options
+    from ecotally.indicator import indicator_species_analysis
     from ecotally.inference import (
         bray_curtis_permdisp,
         pairwise_bray_curtis_permanova,
@@ -120,6 +123,30 @@ def _self_test() -> int:
         or vector_row["permutations_evaluated"] != 8
     ):
         raise RuntimeError("Packaged envfit self-test returned unexpected results")
+    target_cov, cov_rows = standardize_by_coverage(communities)
+    if not (0.0 < target_cov <= 1.0) or len(cov_rows) != 6:
+        raise RuntimeError("Packaged coverage standardization self-test failed")
+    dbrda = community_dbrda(
+        communities,
+        metadata,
+        environment_fields=["elevation"],
+        correction="lingoes",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    if dbrda.site_count != 6 or dbrda.correction != "lingoes":
+        raise RuntimeError("Packaged db-RDA self-test failed")
+    indicators = indicator_species_analysis(
+        communities,
+        groups,
+        group_by="habitat",
+        permutations=99,
+        permutation_blocks_by_site=pairs,
+        permutation_block="pair",
+    )
+    if len(indicators) != 2:
+        raise RuntimeError("Packaged IndVal self-test failed")
     pairwise = pairwise_bray_curtis_permanova(
         communities,
         groups,

@@ -33,6 +33,7 @@ from . import __version__
 from .beta import dissimilarity_label, normalize_dissimilarity_metric
 from .cli import analyze, render, render_methods, write_bundle
 from .io import _detect_delimiter, read_communities_csv, read_site_metadata_csv
+from .ordination import normalize_pcoa_correction
 
 COLORS = {
     "background": "#EEF3EF",
@@ -68,6 +69,27 @@ PERMDISP_CENTER_CHOICES: tuple[tuple[str, str], ...] = (
     ("centroid", "质心（默认）"),
     ("median", "空间中位数（抗离群点）"),
 )
+
+PCOA_CORRECTION_CHOICES: tuple[tuple[str, str], ...] = (
+    ("none", "不校正"),
+    ("lingoes", "Lingoes"),
+    ("cailliez", "Cailliez"),
+)
+
+
+def bibtex_citation_text() -> str:
+    """Return a ready-to-paste BibTeX software citation for EcoTally."""
+
+    return (
+        "@software{ecotally,\n"
+        "  author       = {{EcoTally contributors}},\n"
+        "  title        = {{EcoTally: Transparent, dependency-light community ecology analysis}},\n"
+        f"  version      = {{{__version__}}},\n"
+        "  year         = {2026},\n"
+        "  license      = {MIT},\n"
+        "  url          = {https://github.com/B2N06/ecotally-tool--}\n"
+        "}\n"
+    )
 
 EXAMPLE_DATA = """site,species,abundance
 forest-edge,Quercus mongolica,12
@@ -176,6 +198,7 @@ def analysis_options(
     environment_field: str | None = None,
     metric: str = "bray_curtis",
     permdisp_center: str = "centroid",
+    pcoa_correction: str = "none",
 ) -> dict[str, object]:
     """Map student-facing choices to stable analysis parameters."""
 
@@ -183,14 +206,17 @@ def analysis_options(
     normalized_center = permdisp_center.lower().strip()
     if normalized_center not in {"centroid", "median"}:
         raise ValueError("PERMDISP 中心必须为 centroid 或 median")
+    normalized_correction = normalize_pcoa_correction(pcoa_correction)
     options: dict[str, object] = {
         "metric": normalized_metric,
         "bootstrap": 200 if uncertainty else 0,
         "rarefaction": 12 if sampling else 0,
+        "coverage_standardization": bool(sampling),
         "hill_orders": [0.0, 0.5, 1.0, 2.0, 3.0] if hill_profile else [],
         "traits_path": Path(traits_path) if traits_path else None,
         "standardize_trait_values": bool(traits_path),
         "pcoa_axes": 2,
+        "pcoa_correction": normalized_correction,
     }
     if metadata_path:
         if not group_by and not environment_field:
@@ -209,6 +235,8 @@ def analysis_options(
                     "permdisp_center": normalized_center,
                     "pairwise_permanova": True,
                     "pairwise_permdisp": True,
+                    "indval_permutations": 999,
+                    "indval_seed": 0,
                 }
             )
         if environment_field:
@@ -222,6 +250,9 @@ def analysis_options(
                     "envfit_fields": [environment_field],
                     "envfit_permutations": 999,
                     "envfit_seed": 0,
+                    "dbrda_fields": [environment_field],
+                    "dbrda_permutations": 999,
+                    "dbrda_seed": 0,
                 }
             )
     return options
@@ -239,6 +270,7 @@ def analysis_plan_summary(
     environment_field: str,
     metric: str = "bray_curtis",
     permdisp_center: str = "centroid",
+    pcoa_correction: str = "none",
 ) -> tuple[str, bool]:
     """Return a concise live plan preview and whether the selection has a conflict."""
 
@@ -250,21 +282,28 @@ def analysis_plan_summary(
 
     metric_name = dissimilarity_label(metric)
     center_name = "空间中位数" if permdisp_center == "median" else "质心"
+    corr_suffix = (
+        f"({pcoa_correction.capitalize()})"
+        if pcoa_correction in {"lingoes", "cailliez"}
+        else ""
+    )
     items = ["α/β 多样性"]
     if sampling:
-        items.append("采样完整度")
+        items.append("覆盖率 Hill(q=0,1,2)")
     if uncertainty:
         items.append("Bootstrap 区间")
     if hill_profile:
         items.append("Hill 谱")
     if has_traits:
         items.append("功能性状")
-    items.append(f"{metric_name} PCoA")
+    items.append(f"{metric_name} PCoA{corr_suffix}")
     if has_metadata and group_by:
         block_suffix = f"（区组 {permutation_block}）" if permutation_block else ""
-        items.append(f"PERMANOVA & {center_name} PERMDISP + 两两 Holm{block_suffix}")
+        items.append(
+            f"PERMANOVA & {center_name} PERMDISP + IndVal{block_suffix}"
+        )
     if has_metadata and environment_field:
-        items.append(f"Mantel & envfit（{environment_field}）")
+        items.append(f"db-RDA & Mantel & envfit（{environment_field}）")
     return "将运行：" + " · ".join(items), False
 
 
@@ -657,6 +696,19 @@ def build_inference_table_rows(
                     "Holm 校正显著" if sig else "Holm 校正未达 0.05",
                 )
             )
+    for item in report.get("dbrda") or []:
+        p_val = float(item["p_value"])
+        rows.append(
+            (
+                "受约束排序 (db-RDA)",
+                str(item.get("environment_fields", "")),
+                f"R²={float(item['r_squared']):.3g}, 调R²={float(item['adjusted_r_squared']):.3g}, F={float(item['pseudo_f']):.3g}",
+                f"{p_val:.4g}",
+                "—",
+                f"{item['permutations_evaluated']}次({item['permutation_mode']})",
+                "全局约束模型显著" if p_val < 0.05 else "未达 0.05",
+            )
+        )
     return rows
 
 
@@ -854,6 +906,7 @@ class EcoTallyDesktop:
         self.environment_field = StringVar(value="")
         self.metric_label_var = StringVar(value=METRIC_CHOICES[0][1])
         self.permdisp_center_label_var = StringVar(value=PERMDISP_CENTER_CHOICES[0][1])
+        self.pcoa_correction_label_var = StringVar(value=PCOA_CORRECTION_CHOICES[0][1])
         self.plan_summary_var = StringVar(value="")
 
         self._configure_styles()
@@ -873,6 +926,13 @@ class EcoTallyDesktop:
             if text == label:
                 return code
         return "centroid"
+
+    def _selected_pcoa_correction_code(self) -> str:
+        label = self.pcoa_correction_label_var.get()
+        for code, text in PCOA_CORRECTION_CHOICES:
+            if text == label:
+                return code
+        return "none"
 
     def _configure_styles(self) -> None:
         style = ttk.Style()
@@ -1498,6 +1558,7 @@ class EcoTallyDesktop:
             environment_field=self.environment_field.get(),
             metric=self._selected_metric_code(),
             permdisp_center=self._selected_permdisp_center_code(),
+            pcoa_correction=self._selected_pcoa_correction_code(),
         )
         self.plan_summary_var.set(text)
         banner = getattr(self, "_plan_banner", None)
@@ -1782,9 +1843,9 @@ class EcoTallyDesktop:
             textvariable=self.metric_label_var,
             values=tuple(label for _, label in METRIC_CHOICES),
             state="readonly",
-            width=22,
+            width=18,
         )
-        self.metric_combo.pack(side=LEFT, padx=(6, 18))
+        self.metric_combo.pack(side=LEFT, padx=(6, 10))
         self.metric_combo.bind("<<ComboboxSelected>>", self._refresh_plan_preview)
 
         Label(
@@ -1799,10 +1860,27 @@ class EcoTallyDesktop:
             textvariable=self.permdisp_center_label_var,
             values=tuple(label for _, label in PERMDISP_CENTER_CHOICES),
             state="readonly",
-            width=22,
+            width=16,
         )
-        self.center_combo.pack(side=LEFT, padx=(6, 0))
+        self.center_combo.pack(side=LEFT, padx=(6, 10))
         self.center_combo.bind("<<ComboboxSelected>>", self._refresh_plan_preview)
+
+        Label(
+            selectors_row2,
+            text="负特征值校正",
+            bg=COLORS["surface"],
+            fg=COLORS["text"],
+            font=("Microsoft YaHei UI", 9),
+        ).pack(side=LEFT)
+        self.correction_combo = ttk.Combobox(
+            selectors_row2,
+            textvariable=self.pcoa_correction_label_var,
+            values=tuple(label for _, label in PCOA_CORRECTION_CHOICES),
+            state="readonly",
+            width=10,
+        )
+        self.correction_combo.pack(side=LEFT, padx=(6, 0))
+        self.correction_combo.bind("<<ComboboxSelected>>", self._refresh_plan_preview)
 
         self._refresh_plan_preview()
 
@@ -1902,6 +1980,7 @@ class EcoTallyDesktop:
             environment_field=self.environment_field.get() or None,
             metric=self._selected_metric_code(),
             permdisp_center=self._selected_permdisp_center_code(),
+            pcoa_correction=self._selected_pcoa_correction_code(),
         )
 
         def worker() -> None:
@@ -2068,6 +2147,7 @@ class EcoTallyDesktop:
         self._build_overview_tab(report)
         self._build_ordination_tab(report)
         self._build_inference_tab(report)
+        self._build_indicators_and_coverage_tab(report)
         self._build_quality_tab(report)
         self._build_methods_tab(report)
 
@@ -2626,6 +2706,132 @@ class EcoTallyDesktop:
         tree.pack(side=LEFT, fill=BOTH, expand=True)
         y_scroll.pack(side=RIGHT, fill=Y)
 
+    def _build_indicators_and_coverage_tab(
+        self, report: dict[str, list[dict[str, object]]]
+    ) -> None:
+        tab = Frame(self.results_notebook, bg=COLORS["surface"])
+        self.results_notebook.add(tab, text="指示物种与覆盖率")
+
+        indval_rows = report.get("indicator_species") or []
+        cov_rows = report.get("coverage_hill") or []
+        if not indval_rows and not cov_rows:
+            Label(
+                tab,
+                text="启用“采样够不够”或导入分组信息后，将在此展示等覆盖率 Hill (q=0,1,2) 标准化表与 IndVal 指示物种表。",
+                bg=COLORS["surface"],
+                fg=COLORS["muted"],
+                font=("Microsoft YaHei UI", 10),
+            ).pack(expand=True, padx=24)
+            return
+
+        if indval_rows:
+            Label(
+                tab,
+                text="IndVal 指示物种分析（Dufrêne & Legendre 1997 · 按 IndVal 降序）",
+                bg=COLORS["surface"],
+                fg=COLORS["text"],
+                font=("Microsoft YaHei UI", 9, "bold"),
+                anchor="w",
+            ).pack(fill=X, padx=12, pady=(8, 3))
+            ind_frame = Frame(
+                tab,
+                bg=COLORS["surface"],
+                highlightbackground=COLORS["line"],
+                highlightthickness=1,
+            )
+            ind_frame.pack(fill=BOTH, expand=True, padx=12, pady=(0, 8))
+            cols = ("species", "group", "a", "b", "indval", "p_raw", "p_bh")
+            tree = ttk.Treeview(ind_frame, columns=cols, show="headings", height=5)
+            scroll = ttk.Scrollbar(ind_frame, orient="vertical", command=tree.yview)
+            tree.configure(yscrollcommand=scroll.set)
+            for col, title, width in (
+                ("species", "物种", 170),
+                ("group", "关联组", 100),
+                ("a", "特异性 A", 82),
+                ("b", "忠实度 B", 82),
+                ("indval", "IndVal", 82),
+                ("p_raw", "原始 p", 82),
+                ("p_bh", "BH-FDR p", 90),
+            ):
+                tree.heading(col, text=title)
+                tree.column(col, width=width, minwidth=64, anchor="w")
+            tree.tag_configure("even", background=COLORS["surface"])
+            tree.tag_configure("odd", background=COLORS["surface_alt"])
+            for idx, r in enumerate(indval_rows):
+                tree.insert(
+                    "",
+                    END,
+                    values=(
+                        r.get("species", ""),
+                        r.get("associated_group", ""),
+                        f"{float(r['specificity_A']):.3f}",
+                        f"{float(r['fidelity_B']):.3f}",
+                        f"{float(r['indval']):.3f}",
+                        f"{float(r['p_value_raw']):.4g}",
+                        f"{float(r['p_value_bh']):.4g}",
+                    ),
+                    tags=("even" if idx % 2 == 0 else "odd",),
+                )
+            tree.pack(side=LEFT, fill=BOTH, expand=True)
+            scroll.pack(side=RIGHT, fill=Y)
+
+        if cov_rows:
+            target_c = cov_rows[0].get("target_coverage", "")
+            c_text = f"（目标覆盖率 C* = {float(target_c):.4f}）" if target_c != "" else ""
+            Label(
+                tab,
+                text=f"等覆盖率 Hill 多样性标准化（Chao & Jost 2012 / Chao et al. 2014）{c_text}",
+                bg=COLORS["surface"],
+                fg=COLORS["text"],
+                font=("Microsoft YaHei UI", 9, "bold"),
+                anchor="w",
+            ).pack(fill=X, padx=12, pady=(4, 3))
+            cov_frame = Frame(
+                tab,
+                bg=COLORS["surface"],
+                highlightbackground=COLORS["line"],
+                highlightthickness=1,
+            )
+            cov_frame.pack(fill=BOTH, expand=True, padx=12, pady=(0, 10))
+            cols = ("site", "obs_cov", "method", "m_eff", "q0", "q1", "q2")
+            tree = ttk.Treeview(cov_frame, columns=cols, show="headings", height=5)
+            scroll = ttk.Scrollbar(cov_frame, orient="vertical", command=tree.yview)
+            tree.configure(yscrollcommand=scroll.set)
+            for col, title, width in (
+                ("site", "样方", 120),
+                ("obs_cov", "观测覆盖率", 92),
+                ("method", "类型", 92),
+                ("m_eff", "等效个体数", 92),
+                ("q0", "Hill q=0", 88),
+                ("q1", "Hill q=1", 88),
+                ("q2", "Hill q=2", 88),
+            ):
+                tree.heading(col, text=title)
+                tree.column(col, width=width, minwidth=64, anchor="w")
+            tree.tag_configure("even", background=COLORS["surface"])
+            tree.tag_configure("odd", background=COLORS["surface_alt"])
+            method_zh = {
+                "interpolated": "插值稀释",
+                "observed": "观测值",
+                "extrapolated": "外推 (≤2×)",
+            }
+            for idx, r in enumerate(cov_rows):
+                if r.get("status") != "ok":
+                    vals = (r.get("site", ""), "—", str(r.get("message", "不可计算")), "—", "—", "—", "—")
+                else:
+                    vals = (
+                        r.get("site", ""),
+                        f"{float(r['observed_coverage']):.4f}",
+                        method_zh.get(str(r.get("method", "")), str(r.get("method", ""))),
+                        f"{float(r['effective_sample_size']):.1f}",
+                        f"{float(r['hill_q0']):.3f}",
+                        f"{float(r['hill_q1']):.3f}",
+                        f"{float(r['hill_q2']):.3f}",
+                    )
+                tree.insert("", END, values=vals, tags=("even" if idx % 2 == 0 else "odd",))
+            tree.pack(side=LEFT, fill=BOTH, expand=True)
+            scroll.pack(side=RIGHT, fill=Y)
+
     def _build_quality_tab(
         self, report: dict[str, list[dict[str, object]]]
     ) -> None:
@@ -2703,29 +2909,40 @@ class EcoTallyDesktop:
         methods_text = render_methods(report)
         toolbar = Frame(tab, bg=COLORS["surface"])
         toolbar.pack(fill=X, padx=14, pady=(10, 6))
-        Label(
-            toolbar,
-            text="可直接复制到论文 Methods 或补充材料中（含软件版本、随机种子与输入哈希）",
-            bg=COLORS["surface"],
-            fg=COLORS["muted"],
-            font=("Microsoft YaHei UI", 9),
-        ).pack(side=LEFT)
         copy_feedback = StringVar(value="")
+
+        def copy_methods() -> None:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(methods_text)
+            copy_feedback.set("已复制 Methods ✓")
+            self._set_status("Methods 文本已复制到剪贴板", state="ready")
+
+        def copy_bibtex() -> None:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(bibtex_citation_text())
+            copy_feedback.set("已复制 BibTeX ✓")
+            self._set_status("BibTeX 引用已复制到剪贴板", state="ready")
+
+        # Pack right-side action buttons first so left-side caption never clips them.
+        self._button(toolbar, "复制 Methods 文本", copy_methods).pack(side=RIGHT)
+        self._button(toolbar, "复制 BibTeX", copy_bibtex, subtle=True).pack(
+            side=RIGHT, padx=(0, 8)
+        )
         Label(
             toolbar,
             textvariable=copy_feedback,
             bg=COLORS["surface"],
             fg=COLORS["green"],
             font=("Microsoft YaHei UI", 9, "bold"),
-        ).pack(side=RIGHT, padx=(8, 0))
-
-        def copy_methods() -> None:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(methods_text)
-            copy_feedback.set("已复制 ✓")
-            self._set_status("Methods 文本已复制到剪贴板", state="ready")
-
-        self._button(toolbar, "复制 Methods 文本", copy_methods).pack(side=RIGHT)
+        ).pack(side=RIGHT, padx=(0, 10))
+        Label(
+            toolbar,
+            text="可直接复制到论文 Methods 或补充材料",
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Microsoft YaHei UI", 9),
+            anchor="w",
+        ).pack(side=LEFT, fill=X, expand=True)
 
         text_frame = Frame(
             tab,
@@ -2953,6 +3170,7 @@ class EcoTallyDesktop:
         self.environment_field.set("")
         self.metric_label_var.set(METRIC_CHOICES[0][1])
         self.permdisp_center_label_var.set(PERMDISP_CENTER_CHOICES[0][1])
+        self.pcoa_correction_label_var.set(PCOA_CORRECTION_CHOICES[0][1])
         self._set_status("就绪", state="ready")
         self.show_import()
 
