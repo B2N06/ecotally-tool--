@@ -18,6 +18,12 @@ from .beta import (
     community_dissimilarity,
     compare_communities,
 )
+from .constrained import (
+    DbRDAMarginalTerm,
+    DbRDAResult,
+    community_dbrda,
+    distance_based_rda,
+)
 from .contribution import beta_contributions, lcbd_significance
 from .coverage import (
     CoverageCurvePoint,
@@ -120,4 +126,8 @@ __all__ = [
     "principal_coordinates",
     "community_pcoa",
     "bray_curtis_pcoa",
+    "DbRDAMarginalTerm",
+    "DbRDAResult",
+    "distance_based_rda",
+    "community_dbrda",
 ]

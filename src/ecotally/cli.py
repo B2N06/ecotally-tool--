@@ -17,12 +17,14 @@ from .beta import (
     dissimilarity_label,
     normalize_dissimilarity_metric,
 )
+from .constrained import community_dbrda
 from .contribution import beta_contributions, lcbd_significance
 from .coverage import (
     chao_jost_coverage,
     hill_rarefaction_extrapolation,
     standardize_by_coverage,
 )
+from .dbrda_svg import render_dbrda_svg
 from .diversity import calculate_diversity, hill_number
 from .estimation import estimate_richness, expected_richness, rarefaction_curve
 from .functional import calculate_functional_diversity, standardize_traits
@@ -247,6 +249,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="random seed for Monte Carlo envfit permutations",
     )
     parser.add_argument(
+        "--dbrda-field",
+        action="append",
+        default=[],
+        metavar="FIELD",
+        help=(
+            "constrain community dissimilarities by one numeric metadata "
+            "predictor in distance-based RDA (repeat for multiple predictors)"
+        ),
+    )
+    parser.add_argument(
+        "--dbrda-permutations",
+        type=int,
+        default=999,
+        metavar="N",
+        help="site permutations for global and marginal db-RDA tests",
+    )
+    parser.add_argument(
+        "--dbrda-seed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="random seed for Monte Carlo db-RDA permutations",
+    )
+    parser.add_argument(
         "--mantel-field",
         action="append",
         default=[],
@@ -324,6 +350,9 @@ def analyze(
     envfit_fields: list[str] | None = None,
     envfit_permutations: int = 999,
     envfit_seed: int | None = 0,
+    dbrda_fields: list[str] | None = None,
+    dbrda_permutations: int = 999,
+    dbrda_seed: int | None = 0,
     mantel_fields: list[str] | None = None,
     mantel_method: str = "pearson",
     mantel_alternative: str = "two_sided",
@@ -378,6 +407,15 @@ def analyze(
         raise ValueError("--envfit-field requires --pcoa-axes")
     if requested_envfit_fields and envfit_permutations < 99:
         raise ValueError("--envfit-permutations must be at least 99")
+    requested_dbrda_fields = list(
+        dict.fromkeys(field.strip() for field in (dbrda_fields or []) if field.strip())
+    )
+    if dbrda_fields and len(requested_dbrda_fields) != len(dbrda_fields):
+        raise ValueError("db-RDA metadata fields must be non-empty and unique")
+    if requested_dbrda_fields and not site_metadata_path:
+        raise ValueError("--dbrda-field requires --site-metadata")
+    if requested_dbrda_fields and dbrda_permutations < 99:
+        raise ValueError("--dbrda-permutations must be at least 99")
     if permutation_block and not site_metadata_path:
         raise ValueError("--permutation-block requires --site-metadata")
     if permutation_block and not (
@@ -385,9 +423,10 @@ def analyze(
         or permdisp_permutations
         or requested_mantel_fields
         or requested_envfit_fields
+        or requested_dbrda_fields
     ):
         raise ValueError(
-            "--permutation-block requires PERMANOVA, PERMDISP, Mantel, or envfit analysis"
+            "--permutation-block requires PERMANOVA, PERMDISP, Mantel, envfit, or db-RDA analysis"
         )
     normalized_permdisp_center = permdisp_center.lower().strip()
     if normalized_permdisp_center not in {"centroid", "median"}:
@@ -566,6 +605,9 @@ def analyze(
         ),
         "envfit_seed": envfit_seed if requested_envfit_fields else "",
         "envfit_p_adjust_method": ("holm" if requested_envfit_fields else ""),
+        "dbrda_fields": ",".join(requested_dbrda_fields),
+        "dbrda_permutations": (dbrda_permutations if requested_dbrda_fields else 0),
+        "dbrda_seed": dbrda_seed if requested_dbrda_fields else "",
         "mantel_fields": ",".join(requested_mantel_fields),
         "mantel_method": mantel_method if requested_mantel_fields else "",
         "mantel_alternative": (
@@ -609,6 +651,9 @@ def analyze(
         if field not in known_fields:
             raise ValueError(f"site metadata has no field '{field}'")
     for field in requested_envfit_fields:
+        if field not in known_fields:
+            raise ValueError(f"site metadata has no field '{field}'")
+    for field in requested_dbrda_fields:
         if field not in known_fields:
             raise ValueError(f"site metadata has no field '{field}'")
 
@@ -792,6 +837,35 @@ def analyze(
             for comparison in vector_comparisons
             for row in comparison.permutation_block_rows()
         ]
+    dbrda: list[dict[str, object]] = []
+    dbrda_axes: list[dict[str, object]] = []
+    dbrda_sites: list[dict[str, object]] = []
+    dbrda_biplot: list[dict[str, object]] = []
+    dbrda_terms: list[dict[str, object]] = []
+    dbrda_blocks: list[dict[str, object]] = []
+    if requested_dbrda_fields:
+        constrained = community_dbrda(
+            communities,
+            site_metadata,
+            environment_fields=requested_dbrda_fields,
+            metric=normalized_metric,
+            correction=normalized_pcoa_correction,
+            permutations=dbrda_permutations,
+            seed=dbrda_seed,
+            permutation_blocks_by_site=blocks_by_site,
+            permutation_block=permutation_block,
+        )
+        dbrda = [constrained.to_dict()]
+        dbrda_axes = constrained.axis_rows()
+        dbrda_sites = constrained.site_rows()
+        for row in dbrda_sites:
+            site = str(row["site"])
+            if group_by:
+                row["group_by"] = group_by
+                row["group"] = site_metadata.get(site, {}).get(group_by, "")
+        dbrda_biplot = constrained.biplot_rows()
+        dbrda_terms = constrained.term_rows()
+        dbrda_blocks = constrained.permutation_block_rows()
     mantel: list[dict[str, object]] = []
     mantel_sites: list[dict[str, object]] = []
     mantel_distances: list[dict[str, object]] = []
@@ -860,6 +934,12 @@ def analyze(
         "envfit": envfit,
         "envfit_sites": envfit_sites,
         "envfit_blocks": envfit_blocks,
+        "dbrda": dbrda,
+        "dbrda_axes": dbrda_axes,
+        "dbrda_sites": dbrda_sites,
+        "dbrda_biplot": dbrda_biplot,
+        "dbrda_terms": dbrda_terms,
+        "dbrda_blocks": dbrda_blocks,
     }
 
 
@@ -932,6 +1012,12 @@ def write_bundle(
             encoding="utf-8",
         )
         written.append("rarefaction.svg")
+    if report.get("dbrda") and len(report.get("dbrda_sites") or []) >= 2:
+        (output_dir / "dbrda.svg").write_text(
+            render_dbrda_svg(report),
+            encoding="utf-8",
+        )
+        written.append("dbrda.svg")
     checksums = {
         filename: hashlib.sha256((output_dir / filename).read_bytes()).hexdigest()
         for filename in written
@@ -1095,6 +1181,18 @@ def render_markdown(report: dict[str, list[dict[str, object]]]) -> str:
         + _markdown_table(report.get("envfit_sites", []))
         + "\n## Environmental vector permutation blocks\n\n"
         + _markdown_table(report.get("envfit_blocks", []))
+        + "\n## Distance-based redundancy analysis (db-RDA)\n\n"
+        + _markdown_table(report.get("dbrda", []))
+        + "\n## db-RDA axes\n\n"
+        + _markdown_table(report.get("dbrda_axes", []))
+        + "\n## db-RDA marginal (Type III) predictor effects\n\n"
+        + _markdown_table(report.get("dbrda_terms", []))
+        + "\n## db-RDA site scores\n\n"
+        + _markdown_table(report.get("dbrda_sites", []))
+        + "\n## db-RDA biplot correlations\n\n"
+        + _markdown_table(report.get("dbrda_biplot", []))
+        + "\n## db-RDA permutation blocks\n\n"
+        + _markdown_table(report.get("dbrda_blocks", []))
         + "\n_Metrics are calculated by EcoTally. See the project documentation "
         "for formulas and data conventions._\n"
     )
@@ -1120,6 +1218,7 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
     pairwise_dispersion_results = report.get("pairwise_permdisp") or []
     mantel_results = report.get("mantel") or []
     envfit_results = report.get("envfit") or []
+    dbrda_results = report.get("dbrda") or []
     permutation_result = permanova or permdisp
     if permutation_result.get("permutation_scheme") == "within_blocks":
         permutation_wording = (
@@ -1350,6 +1449,25 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 f"{unavailable_vectors} requested environmental vector(s) were "
                 "not computable and remain visible with reasons in `envfit.csv`."
             )
+    if dbrda_results:
+        db = dbrda_results[0]
+        corr_clause = (
+            f" with {str(db['correction']).capitalize()} correction"
+            if db.get("correction") in {"lingoes", "cailliez"}
+            else ""
+        )
+        lines.append(
+            f"Distance-based redundancy analysis (db-RDA; Legendre & Anderson 1999) "
+            f"constrained {metric_label} dissimilarities{corr_clause} by "
+            f"`{db['environment_fields']}` across {db['site_count']} sites "
+            f"(R² = {float(db['r_squared']):.4g}, Peres-Neto adjusted R² = "
+            f"{float(db['adjusted_r_squared']):.4g}, pseudo-F = "
+            f"{float(db['pseudo_f']):.4g}, p = {float(db['p_value']):.4g}; "
+            f"{db['permutation_mode']}, {db['permutations_evaluated']} permutations, "
+            f"seed {db['seed']}). Marginal Type III term tests with Holm adjustment "
+            "and biplot scores are exported in `dbrda_terms.csv`, `dbrda_biplot.csv`, "
+            "and `dbrda.svg`."
+        )
     lines.extend(
         (
             "",
@@ -1410,6 +1528,12 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "- Envfit p adjustment: "
                 f"{metadata.get('envfit_p_adjust_method', '')}"
             ),
+            f"- db-RDA fields: {metadata.get('dbrda_fields', '')}",
+            (
+                "- db-RDA permutations requested: "
+                f"{metadata.get('dbrda_permutations', 0)}"
+            ),
+            f"- db-RDA seed: {metadata.get('dbrda_seed', '')}",
             "",
             "## Reporting cautions",
             "",
@@ -1515,6 +1639,12 @@ def render_methods(report: dict[str, list[dict[str, object]]]) -> str:
                 "*Ecological Monographs*, 84(1), 45–67. "
                 "https://doi.org/10.1890/13-0133.1"
             ),
+            (
+                "- Peres-Neto, P. R., Legendre, P., Dray, S. & Borcard, D. (2006). "
+                "Variation partitioning of species data matrices: estimation and "
+                "comparison of fractions. *Ecology*, 87(10), 2614–2625. "
+                "https://doi.org/10.1890/0012-9658(2006)87[2614:VPOSDM]2.0.CO;2"
+            ),
             "",
         )
     )
@@ -1552,6 +1682,9 @@ def main(argv: list[str] | None = None) -> int:
             envfit_fields=args.envfit_field,
             envfit_permutations=args.envfit_permutations,
             envfit_seed=args.envfit_seed,
+            dbrda_fields=args.dbrda_field,
+            dbrda_permutations=args.dbrda_permutations,
+            dbrda_seed=args.dbrda_seed,
             mantel_fields=args.mantel_field,
             mantel_method=args.mantel_method,
             mantel_alternative=args.mantel_alternative,
